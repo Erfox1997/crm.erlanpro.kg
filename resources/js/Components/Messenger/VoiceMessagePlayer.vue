@@ -1,7 +1,7 @@
 <script setup>
 import { onUnmounted, ref } from 'vue';
 
-const props = defineProps({
+defineProps({
     src: {
         type: String,
         required: true,
@@ -9,6 +9,18 @@ const props = defineProps({
     outbound: {
         type: Boolean,
         default: false,
+    },
+    avatarUrl: {
+        type: String,
+        default: '',
+    },
+    avatarLabel: {
+        type: String,
+        default: '',
+    },
+    avatarClass: {
+        type: String,
+        default: 'bg-[#8696a0]',
     },
 });
 
@@ -18,7 +30,7 @@ const currentTime = ref(0);
 const duration = ref(0);
 let pressedAt = 0;
 
-const waveformHeights = [4, 7, 10, 6, 12, 8, 14, 5, 11, 7, 9, 6, 13, 8, 10, 5, 12, 7, 9, 6, 11, 8, 5];
+const waveformHeights = [5, 8, 12, 7, 14, 9, 16, 6, 13, 8, 11, 7, 15, 9, 12, 6, 14, 8, 10, 6, 13, 9, 7, 11, 6, 12, 8];
 
 function formatTime(value) {
     if (!Number.isFinite(value) || value < 0) {
@@ -92,6 +104,19 @@ function progressRatio() {
     return Math.min(1, currentTime.value / duration.value);
 }
 
+function seek(event) {
+    event.stopPropagation();
+    const audio = audioEl.value;
+    if (!audio || !duration.value) {
+        return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * duration.value;
+    currentTime.value = audio.currentTime;
+}
+
 onUnmounted(() => {
     audioEl.value?.pause();
 });
@@ -100,20 +125,43 @@ onUnmounted(() => {
 <template>
     <div
         data-voice-player
-        class="flex w-[min(100%,16rem)] items-center gap-2.5 sm:w-[min(100%,18rem)]"
+        class="flex w-[min(100%,17.5rem)] items-center gap-2 sm:w-[min(100%,20rem)]"
         @click.stop
     >
+        <div
+            v-if="outbound"
+            class="relative h-11 w-11 shrink-0"
+        >
+            <img
+                v-if="avatarUrl"
+                :src="avatarUrl"
+                alt=""
+                class="h-11 w-11 rounded-full object-cover"
+            />
+            <span
+                v-else
+                class="flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold text-white"
+                :class="avatarClass"
+            >
+                {{ avatarLabel || '?' }}
+            </span>
+            <span class="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#53bdeb] text-white ring-2 ring-[#d9fdd3]">
+                <svg class="h-2.5 w-2.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 14a3 3 0 003-3V6a3 3 0 10-6 0v5a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 0014 0h-2zM11 19.93V22h2v-2.07A8 8 0 0020 12h-2a6 6 0 01-12 0H4a8 8 0 007 7.93z" />
+                </svg>
+            </span>
+        </div>
+
         <button
             type="button"
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition active:scale-95"
-            :class="outbound ? 'bg-[#00a884]' : 'bg-[#8696a0]'"
+            class="flex h-8 w-6 shrink-0 items-center justify-center text-[#111b21]"
             :aria-label="playing ? 'Pause' : 'Play'"
             @pointerdown="pressedAt = Date.now()"
             @click="onPlayClick"
         >
             <svg
                 v-if="!playing"
-                class="ml-0.5 h-3.5 w-3.5"
+                class="ml-0.5 h-5 w-5"
                 viewBox="0 0 24 24"
                 fill="currentColor"
             >
@@ -121,7 +169,7 @@ onUnmounted(() => {
             </svg>
             <svg
                 v-else
-                class="h-3.5 w-3.5"
+                class="h-5 w-5"
                 viewBox="0 0 24 24"
                 fill="currentColor"
             >
@@ -130,20 +178,52 @@ onUnmounted(() => {
         </button>
 
         <div class="min-w-0 flex-1">
-            <div class="flex h-6 items-end gap-px">
+            <button
+                type="button"
+                class="relative flex h-7 w-full items-center"
+                @click="seek"
+            >
+                <span class="flex h-5 w-full items-center gap-[2px]">
+                    <span
+                        v-for="(height, index) in waveformHeights"
+                        :key="index"
+                        class="w-[2.5px] rounded-full"
+                        :class="index / waveformHeights.length <= progressRatio() ? 'bg-[#667781]' : 'bg-[#c5cdd4]'"
+                        :style="{ height: `${height}px` }"
+                    />
+                </span>
                 <span
-                    v-for="(height, index) in waveformHeights"
-                    :key="index"
-                    class="w-[3px] rounded-full transition-colors"
-                    :class="index / waveformHeights.length <= progressRatio()
-                        ? (outbound ? 'bg-[#53bdeb]' : 'bg-[#00a884]')
-                        : (outbound ? 'bg-[#53bdeb]/35' : 'bg-[#00a884]/35')"
-                    :style="{ height: `${height}px` }"
+                    class="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#53bdeb] shadow-sm"
+                    :style="{ left: `calc(${progressRatio() * 100}% - 6px)` }"
                 />
-            </div>
-            <p class="mt-1 text-[12px] leading-none text-[#667781]">
+            </button>
+            <p class="text-[12px] leading-none text-[#667781]">
                 {{ formatTime(playing || currentTime > 0 ? currentTime : duration) }}
             </p>
+        </div>
+
+        <div
+            v-if="!outbound"
+            class="relative h-11 w-11 shrink-0"
+        >
+            <img
+                v-if="avatarUrl"
+                :src="avatarUrl"
+                alt=""
+                class="h-11 w-11 rounded-full object-cover"
+            />
+            <span
+                v-else
+                class="flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold text-white"
+                :class="avatarClass"
+            >
+                {{ avatarLabel || '?' }}
+            </span>
+            <span class="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#53bdeb] text-white ring-2 ring-white">
+                <svg class="h-2.5 w-2.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 14a3 3 0 003-3V6a3 3 0 10-6 0v5a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 0014 0h-2zM11 19.93V22h2v-2.07A8 8 0 0020 12h-2a6 6 0 01-12 0H4a8 8 0 007 7.93z" />
+                </svg>
+            </span>
         </div>
 
         <audio

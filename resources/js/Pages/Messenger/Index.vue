@@ -3062,6 +3062,32 @@ function participantLabel(conversation) {
     );
 }
 
+function voiceAvatarUrl(message) {
+    if (message?.direction === 'outbound') {
+        return page.props.branding?.logoUrl || '/images/logo.jpeg';
+    }
+
+    return '';
+}
+
+function voiceAvatarLabel(message) {
+    if (message?.direction === 'outbound') {
+        return 'EP';
+    }
+
+    return selectedConversation.value ? avatarInitials(selectedConversation.value) : '?';
+}
+
+function voiceAvatarClass(message) {
+    if (message?.direction === 'outbound') {
+        return 'bg-white';
+    }
+
+    return selectedConversation.value
+        ? avatarClass(selectedConversation.value.channel)
+        : 'bg-[#8696a0]';
+}
+
 function avatarInitials(conversation) {
     const label = participantLabel(conversation) ?? '?';
 
@@ -3637,17 +3663,16 @@ function scrollToBottom(smooth = false) {
                     >
                         <button
                             type="button"
-                            class="inline-flex shrink-0 items-center justify-center rounded-full text-[#54656f] hover:bg-[#e9edef] lg:hidden"
-                            :class="isMiniApp ? 'h-11 w-11' : 'p-1'"
+                            class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[#111b21] hover:bg-[#e9edef] lg:hidden"
                             :aria-label="t('messenger.chats')"
                             @click="backToConversationList"
                         >
                             <svg
-                                class="h-5 w-5"
+                                class="h-8 w-8"
                                 fill="none"
                                 viewBox="0 0 24 24"
                                 stroke="currentColor"
-                                stroke-width="2"
+                                stroke-width="2.4"
                             >
                                 <path
                                     stroke-linecap="round"
@@ -3933,6 +3958,9 @@ function scrollToBottom(smooth = false) {
                                             v-if="attachment.type === 'audio' && attachment.url"
                                             :src="attachment.url"
                                             :outbound="item.message.direction === 'outbound'"
+                                            :avatar-url="voiceAvatarUrl(item.message)"
+                                            :avatar-label="voiceAvatarLabel(item.message)"
+                                            :avatar-class="voiceAvatarClass(item.message)"
                                         />
 
                                         <p
