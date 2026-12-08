@@ -86,6 +86,29 @@ class ChatDistributionService
         $conversation->update(['assigned_user_id' => $user->id]);
     }
 
+    public function userCanReassignConversations(User $user): bool
+    {
+        return $user->is_platform_admin || $user->company_role === 'owner';
+    }
+
+    /**
+     * Employees who can take a chat, including the company owner.
+     *
+     * @return Collection<int, User>
+     */
+    public function assignableUsers(int $companyId): Collection
+    {
+        return User::query()
+            ->where('company_id', $companyId)
+            ->whereNull('dismissed_at')
+            ->with('position')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (User $user) => $this->userCanHandleMessenger($user))
+            ->values();
+    }
+
     public function userCanViewConversation(User $user, MessengerConversation $conversation): bool
     {
         if ((int) $user->company_id !== (int) $conversation->company_id) {

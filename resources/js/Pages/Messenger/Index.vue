@@ -109,6 +109,14 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    canReassignChats: {
+        type: Boolean,
+        default: false,
+    },
+    assignableManagers: {
+        type: Array,
+        default: () => [],
+    },
 });
 
 const page = usePage();
@@ -120,6 +128,9 @@ const messagesContainer = ref(null);
 const syncing = ref(false);
 const sellModalOpen = ref(false);
 const searchQuery = ref('');
+const managerFilterId = ref('');
+const transferUserId = ref('');
+const transferring = ref(false);
 const slashActiveIndex = ref(0);
 const messageInput = ref(null);
 const imageInput = ref(null);
@@ -311,6 +322,15 @@ const filteredConversations = computed(() => {
         }
     }
 
+    if (props.canReassignChats && managerFilterId.value) {
+        if (managerFilterId.value === 'none') {
+            list = list.filter((conversation) => !conversation.assigned_user_id);
+        } else {
+            const managerId = Number(managerFilterId.value);
+            list = list.filter((conversation) => Number(conversation.assigned_user_id) === managerId);
+        }
+    }
+
     const q = searchQuery.value.trim().toLowerCase();
 
     if (!q) {
@@ -325,6 +345,7 @@ const filteredConversations = computed(() => {
             conversation.participant_id,
             conversation.pipeline_name,
             conversation.stage_name,
+            conversation.assigned_user_name,
         ]
             .filter(Boolean)
             .join(' ')
@@ -688,6 +709,18 @@ function mergeConversations(updates) {
                 : (update.unread_count ?? current?.unread_count ?? 0),
         };
         byId.set(update.id, merged);
+
+        if (
+            selectedConversation.value
+            && Number(selectedConversation.value.id) === Number(update.id)
+            && Object.prototype.hasOwnProperty.call(update, 'assigned_user_id')
+        ) {
+            selectedConversation.value = {
+                ...selectedConversation.value,
+                assigned_user_id: update.assigned_user_id,
+                assigned_user_name: update.assigned_user_name ?? selectedConversation.value.assigned_user_name,
+            };
+        }
     }
 
     localConversations.value = Array.from(byId.values());
@@ -817,6 +850,7 @@ async function pollUpdates() {
         }
 
         mergeConversations(data?.conversations || []);
+        dropRevokedConversations(data?.revoked_conversation_ids || []);
 
         if (selectedConversation.value?.id) {
             mergeMessages(data?.messages || []);
@@ -1699,6 +1733,80 @@ async function markAllConversationsAsRead() {
         );
     } finally {
         markingAllRead.value = false;
+    }
+}
+
+const transferOptions = computed(() => {
+    const list = [...(props.assignableManagers || [])];
+    const currentId = selectedConversation.value?.assigned_user_id;
+    const currentName = selectedConversation.value?.assigned_user_name;
+
+    if (currentId && !list.some((item) => Number(item.id) === Number(currentId))) {
+        list.unshift({ id: currentId, name: currentName || String(currentId) });
+    }
+
+    return list;
+});
+
+watch(
+    () => selectedConversation.value?.assigned_user_id ?? null,
+    (id) => {
+        transferUserId.value = id ? String(id) : '';
+    },
+    { immediate: true },
+);
+
+function dropRevokedConversations(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+        return;
+    }
+
+    const revoked = new Set(ids.map((id) => Number(id)));
+    const hadOpen = selectedConversation.value && revoked.has(Number(selectedConversation.value.id));
+    localConversations.value = localConversations.value.filter((item) => !revoked.has(Number(item.id)));
+
+    if (hadOpen) {
+        backToConversationList();
+        showChatToast(t('messenger.reassignedAway'), 'success', 2800);
+    }
+}
+
+async function transferConversation() {
+    const conversation = selectedConversation.value;
+    const nextId = Number(transferUserId.value);
+    const previous = conversation?.assigned_user_id ? String(conversation.assigned_user_id) : '';
+
+    if (!props.canReassignChats || !conversation || !nextId || transferring.value) {
+        return;
+    }
+
+    if (nextId === Number(conversation.assigned_user_id)) {
+        return;
+    }
+
+    transferring.value = true;
+
+    try {
+        const { data } = await window.axios.patch(
+            route('messenger.reassign', conversation.id),
+            { assigned_user_id: nextId },
+            { headers: jsonRequestHeaders },
+        );
+        const patch = data?.conversation;
+        if (patch) {
+            selectedConversation.value = { ...selectedConversation.value, ...patch };
+            mergeConversations([patch]);
+            showChatToast(t('messenger.transferred', { name: patch.assigned_user_name || '' }));
+        }
+    } catch (error) {
+        transferUserId.value = previous;
+        showChatToast(
+            error?.response?.data?.message || t('common.unexpected'),
+            'error',
+            2800,
+        );
+    } finally {
+        transferring.value = false;
     }
 }
 
@@ -3572,6 +3680,21 @@ function scrollToBottom(smooth = false) {
                             class="w-full rounded-lg border-0 bg-[#f0f2f5] py-2.5 pl-10 pr-3 text-[15px] text-[#111b21] placeholder:text-[#8696a0] focus:ring-2 focus:ring-[#00a884]/30"
                         />
                     </div>
+                    <select
+                        v-if="canReassignChats"
+                        v-model="managerFilterId"
+                        class="mt-2 w-full rounded-lg border-0 bg-[#f0f2f5] py-2 pl-3 pr-8 text-[14px] text-[#111b21] focus:ring-2 focus:ring-[#00a884]/30"
+                    >
+                        <option value="">{{ t('messenger.allManagers') }}</option>
+                        <option value="none">{{ t('messenger.unassigned') }}</option>
+                        <option
+                            v-for="manager in assignableManagers"
+                            :key="manager.id"
+                            :value="String(manager.id)"
+                        >
+                            {{ manager.name }}
+                        </option>
+                    </select>
                 </div>
 
                 <div
@@ -3708,6 +3831,13 @@ function scrollToBottom(smooth = false) {
                                         </span>
                                     </p>
                                 </div>
+                                <p
+                                    v-if="canReassignChats"
+                                    class="mt-0.5 truncate text-[12px] font-medium text-[#008069]"
+                                    :title="t('messenger.manager')"
+                                >
+                                    {{ conversation.assigned_user_name || t('messenger.unassigned') }}
+                                </p>
                             </div>
                         </button>
 
@@ -3855,6 +3985,28 @@ function scrollToBottom(smooth = false) {
                             </svg>
 <span class="hidden sm:inline">{{ t('messenger.task') }}</span>
                         </button>
+                    </div>
+
+                    <div
+                        v-if="canReassignChats"
+                        class="flex shrink-0 items-center gap-2 border-b border-[#d1d7db] bg-[#f7f8fa] px-2.5 py-1.5 sm:px-4"
+                    >
+                        <span class="shrink-0 text-xs text-[#667781]">{{ t('messenger.manager') }}</span>
+                        <select
+                            v-model="transferUserId"
+                            class="min-w-0 flex-1 rounded-md border-[#d1d7db] bg-white py-1 pl-2 pr-7 text-xs font-medium text-[#111b21] shadow-sm focus:border-[#00a884] focus:ring-[#00a884] disabled:opacity-60"
+                            :disabled="transferring || transferOptions.length === 0"
+                            @change="transferConversation"
+                        >
+                            <option value="" disabled>{{ t('messenger.unassigned') }}</option>
+                            <option
+                                v-for="manager in transferOptions"
+                                :key="manager.id"
+                                :value="String(manager.id)"
+                            >
+                                {{ manager.name }}
+                            </option>
+                        </select>
                     </div>
 
                     <div

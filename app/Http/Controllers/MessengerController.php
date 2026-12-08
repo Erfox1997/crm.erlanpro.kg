@@ -13,6 +13,7 @@ use App\Models\MessengerMessage;
 use App\Models\MessengerQuickReply;
 use App\Models\Pipeline;
 use App\Models\Stage;
+use App\Models\User;
 use App\Services\ChatGpt\ChatGptService;
 use App\Services\Client\ClientFieldService;
 use App\Services\Deal\DealStageService;
@@ -181,6 +182,16 @@ class MessengerController extends Controller
             'linkedClient' => $linkedClient,
             'funnelDeal' => $funnelDeal,
             'shopConnected' => $this->shop->isConnected($companyId),
+            'canReassignChats' => $this->chatDistribution->userCanReassignConversations($user),
+            'assignableManagers' => $this->chatDistribution->userCanReassignConversations($user)
+                ? $this->chatDistribution->assignableUsers($companyId)
+                    ->map(fn (User $agent) => [
+                        'id' => $agent->id,
+                        'name' => $agent->name,
+                    ])
+                    ->values()
+                    ->all()
+                : [],
             'webhookUrl' => url('/webhooks/meta'),
             'wappiWebhookUrl' => route('webhooks.wappi.handle'),
         ]);
@@ -402,8 +413,64 @@ class MessengerController extends Controller
         return response()->json([
             'server_time' => $serverTime,
             'conversations' => $conversationRows,
+            'revoked_conversation_ids' => $this->revokedConversationIds($user, $companyId, $since),
             'messages' => $messages,
             'unread_count' => $this->unread->totalUnreadForCompany($companyId, $user),
+        ]);
+    }
+
+    /**
+     * Chats that left this user's list because they were handed to someone else.
+     *
+     * @return list<int>
+     */
+    private function revokedConversationIds(User $user, int $companyId, Carbon $since): array
+    {
+        if ($this->chatDistribution->userCanReassignConversations($user)) {
+            return [];
+        }
+
+        return MessengerConversation::query()
+            ->where('company_id', $companyId)
+            ->where('updated_at', '>', $since)
+            ->whereNotNull('assigned_user_id')
+            ->where('assigned_user_id', '!=', $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    public function reassign(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless((int) $conversation->company_id === (int) $user->company_id, 403);
+        abort_unless($this->chatDistribution->userCanReassignConversations($user), 403);
+
+        $validated = $request->validate([
+            'assigned_user_id' => ['required', 'integer'],
+        ]);
+
+        $target = User::query()
+            ->where('company_id', $user->company_id)
+            ->whereKey((int) $validated['assigned_user_id'])
+            ->whereNull('dismissed_at')
+            ->first();
+
+        if (! $target || ! $this->chatDistribution->userCanHandleMessenger($target)) {
+            return response()->json([
+                'message' => __('Этого сотрудника нельзя назначить на чат.'),
+            ], 422);
+        }
+
+        $conversation->update(['assigned_user_id' => $target->id]);
+        $conversation->load('assignee:id,name');
+
+        return response()->json([
+            'conversation' => [
+                'id' => $conversation->id,
+                'assigned_user_id' => $conversation->assigned_user_id,
+                'assigned_user_name' => $conversation->assignee?->name,
+            ],
         ]);
     }
 
