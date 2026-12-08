@@ -73,35 +73,6 @@ class MessengerController extends Controller
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $chatGptIntegration = $this->chatGpt->integrationForCompany($companyId);
 
-        $channels = array_values(array_filter([
-            $instagramIntegration ? IntegrationProvider::Instagram->value : null,
-            $facebookIntegration ? IntegrationProvider::Facebook->value : null,
-            $wappiIntegration ? IntegrationProvider::Wappi->value : null,
-            $telegramIntegration ? IntegrationProvider::Telegram->value : null,
-        ]));
-
-        $conversations = MessengerConversation::query()
-            ->where('company_id', $companyId)
-            ->when($channels !== [], fn ($q) => $q->whereIn('channel', $channels))
-            ->tap(fn ($q) => $this->chatDistribution->scopeVisibleTo($q, $user))
-            ->orderByDesc('last_message_at')
-            ->orderByDesc('id')
-            ->with([
-                'assignee:id,name',
-                'client.deals' => fn ($q) => $q
-                    ->with(['pipeline', 'stage'])
-                    ->orderByDesc('id')
-                    ->limit(1),
-            ])
-            ->get();
-
-        $messengerField = $this->clientFields->messengerFieldDefinition($companyId);
-        $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
-
-        $conversations = $conversations->map(
-            fn (MessengerConversation $c) => $this->serializeConversation($c, $messengerField, $wappiOwnPhone),
-        );
-
         $filterPipelines = Pipeline::query()
             ->where('company_id', $companyId)
             ->with(['stages' => fn ($q) => $q->orderBy('sort_order')])
@@ -135,6 +106,8 @@ class MessengerController extends Controller
                     ? route('messenger.quick-replies.attachment', $item)
                     : null,
             ]);
+
+        $messengerField = $this->clientFields->messengerFieldDefinition($companyId);
 
         $selectedId = $request->query('conversation');
         $selectedConversation = null;
@@ -198,7 +171,7 @@ class MessengerController extends Controller
                 'bot_name' => $telegramIntegration->metadata['bot_name'] ?? null,
                 'bot_username' => $telegramIntegration->metadata['bot_username'] ?? null,
             ] : null,
-            'conversations' => $conversations,
+            'conversations' => [],
             'filterPipelines' => $filterPipelines,
             'selectedConversation' => $selectedConversation,
             'messages' => $messages,
@@ -219,6 +192,59 @@ class MessengerController extends Controller
 
         return response()->json([
             'unread_count' => $this->unread->totalUnreadForCompany((int) $user->company_id, $user),
+        ]);
+    }
+
+    public function listConversations(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $companyId = (int) $user->company_id;
+        $perPage = min(80, max(20, (int) $request->query('per_page', 40)));
+
+        $instagramIntegration = $this->instagram->integrationForCompany($companyId);
+        $facebookIntegration = $this->facebook->integrationForCompany($companyId);
+        $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        $telegramIntegration = $this->telegram->integrationForCompany($companyId);
+        $channels = array_values(array_filter([
+            $instagramIntegration ? IntegrationProvider::Instagram->value : null,
+            $facebookIntegration ? IntegrationProvider::Facebook->value : null,
+            $wappiIntegration ? IntegrationProvider::Wappi->value : null,
+            $telegramIntegration ? IntegrationProvider::Telegram->value : null,
+        ]));
+
+        $messengerField = $this->clientFields->messengerFieldDefinition($companyId);
+        $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
+
+        $paginator = MessengerConversation::query()
+            ->where('company_id', $companyId)
+            ->when($channels !== [], fn ($q) => $q->whereIn('channel', $channels))
+            ->tap(fn ($q) => $this->chatDistribution->scopeVisibleTo($q, $user))
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->with([
+                'assignee:id,name',
+                'client.deals' => fn ($q) => $q
+                    ->with(['pipeline', 'stage'])
+                    ->orderByDesc('id')
+                    ->limit(1),
+            ])
+            ->paginate($perPage);
+
+        $unread = $this->unreadCountsForPage($paginator->getCollection());
+        $conversations = $paginator->getCollection()
+            ->map(fn (MessengerConversation $conversation) => $this->serializeConversation(
+                $conversation,
+                $messengerField,
+                $wappiOwnPhone,
+                $unread[$conversation->id] ?? 0,
+            ))
+            ->values();
+
+        return response()->json([
+            'conversations' => $conversations,
+            'page' => $paginator->currentPage(),
+            'last_page' => $paginator->lastPage(),
+            'total' => $paginator->total(),
         ]);
     }
 
@@ -1057,6 +1083,7 @@ class MessengerController extends Controller
         MessengerConversation $conversation,
         mixed $messengerField = null,
         ?string $wappiOwnPhone = null,
+        ?int $unreadCount = null,
     ): array {
         $deal = $conversation->client?->deals?->first();
 
@@ -1080,10 +1107,45 @@ class MessengerController extends Controller
             'stage_name' => $deal?->stage?->name,
             'stage_id' => $deal?->stage_id,
             'stage_color' => $deal?->stage?->color,
-            'unread_count' => $this->unread->unreadCountForConversation($conversation),
+            'unread_count' => $unreadCount ?? $this->unread->unreadCountForConversation($conversation),
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
         ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, MessengerConversation>  $conversations
+     * @return array<int, int>
+     */
+    private function unreadCountsForPage($conversations): array
+    {
+        $ids = $conversations->pluck('id')->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = DB::table('messenger_messages as m')
+            ->join('messenger_conversations as c', 'c.id', '=', 'm.messenger_conversation_id')
+            ->whereIn('m.messenger_conversation_id', $ids)
+            ->where('m.direction', 'inbound')
+            ->where(function ($inner) {
+                $inner->whereNull('c.last_read_at')
+                    ->orWhereColumn('m.sent_at', '>', 'c.last_read_at');
+            })
+            ->groupBy('m.messenger_conversation_id')
+            ->selectRaw('m.messenger_conversation_id as conversation_id, COUNT(*) as unread_count')
+            ->pluck('unread_count', 'conversation_id');
+
+        $counts = [];
+        foreach ($conversations as $conversation) {
+            $count = (int) ($rows[$conversation->id] ?? 0);
+            if ($conversation->is_marked_unread) {
+                $count = max($count, 1);
+            }
+            $counts[$conversation->id] = $count;
+        }
+
+        return $counts;
     }
 
     /**

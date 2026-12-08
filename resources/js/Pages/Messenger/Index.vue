@@ -170,6 +170,10 @@ const messagesLoading = ref(false);
 const messageLoadVisible = ref(false);
 const messageLoadProgress = ref(0);
 let messageLoadVisibleTimer = null;
+const chatListLoading = ref(false);
+const chatListVisible = ref(false);
+const chatListProgress = ref(0);
+let chatListVisibleTimer = null;
 
 function beginMessageLoad() {
     messagesLoading.value = true;
@@ -853,9 +857,57 @@ function onVisibilityChange() {
     pollUpdates();
 }
 
+async function loadConversationList() {
+    chatListLoading.value = true;
+    chatListVisible.value = true;
+    chatListProgress.value = 4;
+    window.clearTimeout(chatListVisibleTimer);
+
+    try {
+        const perPage = 40;
+        const { data } = await window.axios.get(route('messenger.conversations.list'), {
+            headers: jsonRequestHeaders,
+            params: { page: 1, per_page: perPage },
+        });
+
+        const lastPage = Math.max(1, Number(data?.last_page) || 1);
+        let incoming = data?.conversations || [];
+        chatListProgress.value = Math.round((1 / lastPage) * 100);
+
+        for (let page = 2; page <= lastPage; page += 1) {
+            const next = await window.axios.get(route('messenger.conversations.list'), {
+                headers: jsonRequestHeaders,
+                params: { page, per_page: perPage },
+            });
+            incoming = incoming.concat(next.data?.conversations || []);
+            chatListProgress.value = Math.round((page / lastPage) * 100);
+        }
+
+        chatListProgress.value = 100;
+        localConversations.value = incoming;
+        if (companyId.value) {
+            void warmMessageCache(companyId.value, localConversations.value, messageCache);
+        }
+        chatListVisibleTimer = window.setTimeout(() => {
+            chatListVisible.value = false;
+        }, 700);
+    } catch (error) {
+        chatListVisible.value = false;
+        if (error?.code !== 'ERR_CANCELED' && error?.name !== 'CanceledError') {
+            showChatToast(t('common.unexpected'), 'error', 2200);
+        }
+    } finally {
+        chatListLoading.value = false;
+    }
+}
+
 watch(
     () => props.conversations,
     (conversations) => {
+        if (!Array.isArray(conversations) || conversations.length === 0) {
+            return;
+        }
+
         const hasPending = localMessages.value.some((message) => isOptimisticMessage(message));
 
         if (!hasPending) {
@@ -1025,8 +1077,8 @@ onMounted(() => {
         );
     }
 
-    if (companyId.value) {
-        void warmMessageCache(companyId.value, localConversations.value, messageCache);
+    if (messengerConnected.value) {
+        void loadConversationList();
     }
 
     if (selectedConversation.value?.id && localMessages.value.length === 0) {
@@ -3513,7 +3565,37 @@ function scrollToBottom(smooth = false) {
                 </div>
 
                 <div
-                    v-else-if="conversations.length === 0"
+                    v-else
+                    class="relative flex min-h-0 flex-1 flex-col"
+                >
+                <div
+                    v-if="chatListVisible"
+                    class="absolute inset-0 z-20 flex items-center justify-center bg-white/75"
+                >
+                    <div class="flex items-center gap-3 rounded-full bg-white/95 px-3 py-2 shadow-sm ring-1 ring-slate-900/5">
+                        <svg class="h-10 w-10 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+                            <circle cx="18" cy="18" r="14" fill="none" stroke="#e2e8f0" stroke-width="3.5" />
+                            <circle
+                                cx="18"
+                                cy="18"
+                                r="14"
+                                fill="none"
+                                stroke="#0195FE"
+                                stroke-width="3.5"
+                                stroke-linecap="round"
+                                :stroke-dasharray="87.96"
+                                :stroke-dashoffset="87.96 * (1 - chatListProgress / 100)"
+                                class="transition-[stroke-dashoffset] duration-300 ease-out"
+                            />
+                        </svg>
+                        <span class="pr-1 text-sm font-semibold text-slate-800">
+                            {{ t('messenger.loadedPercent', { n: chatListProgress }) }}
+                        </span>
+                    </div>
+                </div>
+
+                <div
+                    v-if="!chatListLoading && localConversations.length === 0"
                     class="flex flex-1 items-center justify-center px-6 text-center text-sm text-[#667781]"
                 >
                     {{ t('messenger.empty') }}
@@ -3632,6 +3714,7 @@ function scrollToBottom(smooth = false) {
                         {{ t('messenger.noneFound') }}
                     </li>
                 </ul>
+                </div>
             </aside>
 
             <!-- Окно чата -->
