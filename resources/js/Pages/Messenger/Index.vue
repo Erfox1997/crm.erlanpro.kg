@@ -266,6 +266,7 @@ let mediaRecorder = null;
 let recordingStream = null;
 let recordingTimer = null;
 let audioChunks = [];
+let dropRecording = false;
 
 const messengerConnected = computed(() => (
     props.instagramConnected
@@ -2278,7 +2279,9 @@ async function sendMessage() {
         );
 
         confirmOptimisticMessage(clientId, data?.message);
-        if (previewUrl && data?.message) {
+        const serverHasImage = Array.isArray(data?.message?.attachments)
+            && data.message.attachments.some((item) => item?.type === 'image' && item?.url);
+        if (previewUrl && serverHasImage) {
             URL.revokeObjectURL(previewUrl);
         }
         if (data?.conversation) {
@@ -2793,6 +2796,12 @@ async function startRecording() {
 
         mediaRecorder.onstop = () => {
             stopRecordingTracks();
+            if (dropRecording) {
+                dropRecording = false;
+                audioChunks = [];
+                mediaRecorder = null;
+                return;
+            }
             void sendVoiceMessage();
         };
 
@@ -2825,18 +2834,32 @@ function stopRecordingTracks() {
     recordingStream = null;
 }
 
-function stopRecording() {
+function finishRecording(discard) {
     if (!isRecording.value || !mediaRecorder) {
         return;
     }
 
+    dropRecording = discard;
     window.clearInterval(recordingTimer);
     recordingTimer = null;
     isRecording.value = false;
 
     if (mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
+        return;
     }
+
+    dropRecording = false;
+    audioChunks = [];
+    mediaRecorder = null;
+}
+
+function stopRecording() {
+    finishRecording(false);
+}
+
+function cancelRecording() {
+    finishRecording(true);
 }
 
 async function sendVoiceMessage() {
@@ -4074,11 +4097,12 @@ function scrollToBottom(smooth = false) {
                                         </div>
 
                                         <img
-                                            v-else-if="attachment.type === 'image' && attachment.url"
+                                            v-else-if="attachment.type === 'image' && attachment.url && !attachment.broken"
                                             :src="attachment.url"
                                             :alt="attachment.name || attachmentLabel(attachment.type)"
                                             class="max-h-48 max-w-full cursor-zoom-in rounded-md object-contain transition hover:opacity-90 sm:max-h-72"
                                             @click.stop="openImageLightbox(attachment.url)"
+                                            @error="attachment.broken = true"
                                         >
 
                                         <p
@@ -4169,15 +4193,25 @@ function scrollToBottom(smooth = false) {
 
                         <div
                             v-if="isRecording"
-                            class="mb-2 flex items-center justify-between rounded-lg bg-white px-4 py-2 text-sm text-[#111b21] shadow-sm"
+                            class="mb-2 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm text-[#111b21] shadow-sm"
                         >
-                            <span class="flex items-center gap-2">
-                                <span class="inline-flex h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
-{{ t('messenger.recording', { time: formatRecordingTime(recordingSeconds) }) }}
+                            <span class="flex min-w-0 flex-1 items-center gap-2">
+                                <span class="inline-flex h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+                                <span class="truncate">{{ t('messenger.recording', { time: formatRecordingTime(recordingSeconds) }) }}</span>
                             </span>
                             <button
                                 type="button"
-                                class="rounded-full bg-[#00a884] px-3 py-1 text-xs font-medium text-white"
+                                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#e53935] hover:bg-[#fdecea]"
+                                :title="t('messenger.discardRecording')"
+                                @click="cancelRecording"
+                            >
+                                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-8 0l1 12a1 1 0 001 1h6a1 1 0 001-1l1-12" />
+                                </svg>
+                            </button>
+                            <button
+                                type="button"
+                                class="rounded-full bg-[#00a884] px-3 py-2 text-xs font-medium text-white"
                                 @click="stopRecording"
                             >
                                 {{ t('messenger.send') }}

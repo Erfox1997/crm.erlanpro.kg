@@ -469,6 +469,25 @@ class MessengerController extends Controller
                 return $this->metaAttachments->streamRemoteUrl($remoteUrl, []);
             }
 
+            $integration = $this->wappi->integrationForCompany($companyId);
+            if ($integration) {
+                $stored = $this->wappi->fetchAndStoreMessageMedia($integration, $message, $index);
+                $message->refresh();
+                $attachment = $message->normalizedAttachments()[$index] ?? $attachment;
+                $localPath = is_string($stored)
+                    ? $this->metaAttachments->resolveLocalStoragePath($stored)
+                    : null;
+
+                if ($localPath) {
+                    return response()->file($localPath, [
+                        'Content-Type' => $attachment['mime_type']
+                            ?? $this->metaAttachments->mimeTypeForPath($localPath, 'image/jpeg'),
+                        'Cache-Control' => 'private, max-age=3600',
+                        'Accept-Ranges' => 'bytes',
+                    ]);
+                }
+            }
+
             abort(404);
         }
 
@@ -1231,8 +1250,8 @@ class MessengerController extends Controller
                 $hasLocalFile = ($attachment['storage_path'] ?? '') !== '';
                 $canLazyLoad = ! $hasRemoteUrl
                     && ! $hasLocalFile
-                    && ($attachment['type'] ?? '') === 'audio'
-                    && $message->external_id;
+                    && $message->external_id
+                    && in_array($attachment['type'] ?? '', ['audio', 'image', 'video', 'file'], true);
 
                 if ($channel === IntegrationProvider::Wappi->value && $hasRemoteUrl && str_starts_with((string) $attachment['url'], 'http')) {
                     return [

@@ -512,6 +512,7 @@
     "improveAi": "Улучшить с ИИ",
     "voice": "Голосовое сообщение",
     "recording": "Запись {time}",
+    "discardRecording": "Удалить запись",
     "preview": "Предпросмотр",
     "image": "Изображение",
     "willSendAsPhoto": "Будет отправлено как фото",

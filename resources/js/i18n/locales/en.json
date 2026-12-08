@@ -512,6 +512,7 @@
     "improveAi": "Improve with AI",
     "voice": "Voice message",
     "recording": "Recording {time}",
+    "discardRecording": "Delete recording",
     "preview": "Preview",
     "image": "Image",
     "willSendAsPhoto": "Will be sent as a photo",

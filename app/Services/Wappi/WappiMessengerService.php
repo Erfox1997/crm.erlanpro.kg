@@ -11,6 +11,7 @@ use App\Services\Messenger\ChatDistributionService;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -395,6 +396,7 @@ class WappiMessengerService
     ): Response {
         $payload = [
             'body' => $base64,
+            'b64_file' => $base64,
             'file_name' => $fileName,
             'mimetype' => $mimeType,
         ];
@@ -1399,28 +1401,153 @@ class WappiMessengerService
         $first = $attachments[0];
         $type = (string) ($first['type'] ?? '');
 
-        if ($type !== 'audio') {
+        if (! in_array($type, ['audio', 'image', 'video', 'file'], true)) {
             return $attachments;
+        }
+
+        $rawBody = $this->base64Payload((string) ($message['body'] ?? ''));
+        if ($this->looksLikeBase64($rawBody)) {
+            $storagePath = $type === 'audio'
+                ? $this->storeInboundAudio($companyId, $rawBody, $first['mime_type'] ?? null)
+                : $this->storeInboundFile($companyId, $rawBody, $type, $first['mime_type'] ?? null);
+
+            if ($storagePath !== null) {
+                $attachments[0]['storage_path'] = $storagePath;
+                $attachments[0]['url'] = '';
+
+                return $attachments;
+            }
         }
 
         if (($first['url'] ?? '') !== '' || ($first['storage_path'] ?? '') !== '') {
             return $attachments;
         }
 
-        $rawBody = (string) ($message['body'] ?? '');
-        if (! $this->looksLikeBase64($rawBody)) {
-            return $attachments;
+        if ($type === 'image') {
+            $preview = (string) ($message['thumbnail'] ?? $message['picture'] ?? '');
+            if (str_starts_with($preview, 'http')) {
+                $attachments[0]['url'] = $preview;
+            }
         }
-
-        $storagePath = $this->storeInboundAudio($companyId, $rawBody, $first['mime_type'] ?? null);
-        if ($storagePath === null) {
-            return $attachments;
-        }
-
-        $attachments[0]['storage_path'] = $storagePath;
-        $attachments[0]['url'] = '';
 
         return $attachments;
+    }
+
+    /**
+     * WhatsApp keeps media for a limited time. Pull it once and keep a local copy
+     * so a photo that arrived without a file still opens in the chat.
+     */
+    public function fetchAndStoreMessageMedia(
+        CompanyIntegration $integration,
+        MessengerMessage $message,
+        int $index,
+    ): ?string {
+        $attachments = $message->normalizedAttachments();
+        $attachment = $attachments[$index] ?? null;
+        if (! is_array($attachment)) {
+            return null;
+        }
+
+        $existing = (string) ($attachment['storage_path'] ?? '');
+        if ($existing !== '') {
+            return $existing;
+        }
+
+        $externalId = trim((string) $message->external_id);
+        if ($externalId === '') {
+            return null;
+        }
+
+        try {
+            $response = $this->api->get($integration, '/api/sync/message/media/download', [
+                'message_id' => $externalId,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Wappi media download failed', [
+                'message_id' => $externalId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            Log::warning('Wappi media download rejected', [
+                'message_id' => $externalId,
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        $payload = $response->json();
+        $link = is_array($payload) ? (string) ($payload['file_link'] ?? '') : '';
+        $mime = is_array($payload) ? (string) ($payload['mime_type'] ?? '') : '';
+        $name = is_array($payload) ? (string) ($payload['file_name'] ?? '') : '';
+        $binary = null;
+
+        if ($link !== '' && str_starts_with($link, 'http')) {
+            try {
+                $fileResponse = Http::timeout(60)->get($link);
+            } catch (\Throwable $e) {
+                Log::warning('Wappi media file fetch failed', [
+                    'message_id' => $externalId,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return null;
+            }
+
+            if (! $fileResponse->successful()) {
+                return null;
+            }
+
+            $binary = $fileResponse->body();
+            if ($mime === '') {
+                $mime = (string) $fileResponse->header('Content-Type');
+            }
+        } else {
+            $binary = $response->body();
+            if ($binary !== '' && str_starts_with(ltrim($binary), '{')) {
+                return null;
+            }
+        }
+
+        if (! is_string($binary) || strlen($binary) < 32 || strlen($binary) > 20 * 1024 * 1024) {
+            return null;
+        }
+
+        $type = (string) ($attachment['type'] ?? 'file');
+        $extension = $type === 'image'
+            ? $this->extensionForImageMime($mime !== '' ? $mime : ($attachment['mime_type'] ?? null), $binary)
+            : $this->extensionForMime($mime !== '' ? $mime : ($attachment['mime_type'] ?? null));
+        $filename = uniqid('wappi_media_', true).'.'.$extension;
+        $relativePath = 'messenger/inbound/'.$message->company_id.'/'.$filename;
+        Storage::disk('public')->put($relativePath, $binary);
+        $storagePath = 'public/'.$relativePath;
+
+        $attachments[$index]['storage_path'] = $storagePath;
+        $attachments[$index]['url'] = '';
+        if ($mime !== '') {
+            $attachments[$index]['mime_type'] = strtok($mime, ';') ?: $mime;
+        }
+        if ($name !== '') {
+            $attachments[$index]['name'] = $name;
+        }
+
+        $message->update(['attachments' => $attachments]);
+
+        return $storagePath;
+    }
+
+    protected function base64Payload(string $value): string
+    {
+        $value = trim($value);
+        if (str_starts_with($value, 'data:') && str_contains($value, ',')) {
+            $value = substr($value, (int) strpos($value, ',') + 1);
+        }
+
+        return $value;
     }
 
     protected function storeInboundAudio(int $companyId, string $base64Body, ?string $mimeType): ?string
@@ -1438,6 +1565,64 @@ class WappiMessengerService
         Storage::disk('public')->put($relativePath, $binary);
 
         return 'public/'.$relativePath;
+    }
+
+    protected function storeInboundFile(int $companyId, string $base64Body, string $type, ?string $mimeType): ?string
+    {
+        $binary = base64_decode(preg_replace('/\s+/', '', $base64Body) ?: '', true);
+
+        if ($binary === false || strlen($binary) < 32) {
+            return null;
+        }
+
+        $extension = $type === 'image'
+            ? $this->extensionForImageMime($mimeType, $binary)
+            : $this->extensionForMime($mimeType);
+        $filename = uniqid('wappi_'.$type.'_', true).'.'.$extension;
+        $relativePath = 'messenger/inbound/'.$companyId.'/'.$filename;
+
+        Storage::disk('public')->put($relativePath, $binary);
+
+        return 'public/'.$relativePath;
+    }
+
+    protected function extensionForImageMime(?string $mimeType, string $binary = ''): string
+    {
+        $mimeType = strtolower((string) $mimeType);
+
+        if (str_contains($mimeType, 'png')) {
+            return 'png';
+        }
+
+        if (str_contains($mimeType, 'webp')) {
+            return 'webp';
+        }
+
+        if (str_contains($mimeType, 'gif')) {
+            return 'gif';
+        }
+
+        if (str_contains($mimeType, 'jpeg') || str_contains($mimeType, 'jpg')) {
+            return 'jpg';
+        }
+
+        if (str_starts_with($binary, "\x89PNG")) {
+            return 'png';
+        }
+
+        if (str_starts_with($binary, 'GIF8')) {
+            return 'gif';
+        }
+
+        if (str_starts_with($binary, "\xFF\xD8")) {
+            return 'jpg';
+        }
+
+        if (strlen($binary) > 12 && str_starts_with($binary, 'RIFF') && substr($binary, 8, 4) === 'WEBP') {
+            return 'webp';
+        }
+
+        return 'jpg';
     }
 
     protected function extensionForMime(?string $mimeType): string
