@@ -163,8 +163,11 @@ php artisan config:clear
 client_max_body_size 20m;
 
 # И в PHP (если лимит меньше), например /etc/php/8.3/fpm/php.ini:
-# upload_max_filesize = 20M
-# post_max_size = 20M
+# upload_max_filesize = 64M
+# post_max_size = 64M
+# APK в админке (~5 МБ и больше): при лимите 2M Laravel пишет «The apk failed to upload».
+# В репозитории есть public/.user.ini (64M). PHP-FPM подхватывает его сам, кэш около 5 минут.
+# Если после git pull ошибка осталась — правьте php.ini выше и перезапустите php-fpm.
 
 # Применить:
 sudo nginx -t && sudo systemctl reload nginx
