@@ -207,22 +207,72 @@ class DashboardController extends Controller
             ->orderBy('stages.sort_order')
             ->get();
 
-        $palette = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#f43f5e', '#06b6d4', '#64748b'];
+        $buckets = [];
+        foreach ($rows as $row) {
+            $name = trim((string) $row->name);
+            $key = mb_strtolower($name);
+            if ($key === '') {
+                continue;
+            }
 
-        return $rows->values()->map(function ($row, int $index) use ($dealsTotal, $palette) {
             $count = (int) $row->deals_count;
-            $color = is_string($row->color) && str_starts_with($row->color, '#')
-                ? $row->color
-                : $palette[$index % count($palette)];
+            if (! isset($buckets[$key])) {
+                $buckets[$key] = [
+                    'name' => $name,
+                    'name_count' => 0,
+                    'count' => 0,
+                    'outcome' => $row->outcome,
+                    'sort' => (int) $row->sort_order,
+                    'colors' => [],
+                ];
+            }
 
-            return [
-                'name' => (string) $row->name,
-                'color' => $color,
-                'count' => $count,
-                'percent' => $dealsTotal > 0 ? (int) round($count / $dealsTotal * 100) : 0,
-                'outcome' => $row->outcome,
+            $buckets[$key]['count'] += $count;
+            if ($count > $buckets[$key]['name_count']) {
+                $buckets[$key]['name'] = $name;
+                $buckets[$key]['name_count'] = $count;
+                $buckets[$key]['sort'] = (int) $row->sort_order;
+            }
+            if ($row->outcome === 'won' || $row->outcome === 'lost') {
+                $buckets[$key]['outcome'] = $row->outcome;
+            }
+            if (is_string($row->color) && str_starts_with($row->color, '#')) {
+                $buckets[$key]['colors'][$row->color] = ($buckets[$key]['colors'][$row->color] ?? 0) + $count;
+            }
+        }
+
+        uasort($buckets, function (array $a, array $b) {
+            $rank = ['won' => 1, 'lost' => 2];
+            $left = $rank[$a['outcome']] ?? 0;
+            $right = $rank[$b['outcome']] ?? 0;
+
+            return $left <=> $right ?: $a['sort'] <=> $b['sort'] ?: strcmp($a['name'], $b['name']);
+        });
+
+        $palette = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#f43f5e', '#06b6d4', '#64748b'];
+        $outcomeColors = [
+            'won' => '#22c55e',
+            'lost' => '#ef4444',
+        ];
+
+        $stages = [];
+        foreach (array_values($buckets) as $index => $bucket) {
+            $color = $outcomeColors[$bucket['outcome']] ?? null;
+            if ($color === null && $bucket['colors'] !== []) {
+                arsort($bucket['colors']);
+                $color = (string) array_key_first($bucket['colors']);
+            }
+
+            $stages[] = [
+                'name' => $bucket['name'],
+                'color' => $color ?? $palette[$index % count($palette)],
+                'count' => $bucket['count'],
+                'percent' => $dealsTotal > 0 ? (int) round($bucket['count'] / $dealsTotal * 100) : 0,
+                'outcome' => $bucket['outcome'],
             ];
-        })->all();
+        }
+
+        return $stages;
     }
 
     /**

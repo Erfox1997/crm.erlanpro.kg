@@ -539,6 +539,7 @@ onUnmounted(() => {
                 class="relative mt-auto border-t border-slate-100 p-3"
                 :class="collapseLabels ? 'md:px-2' : ''"
             >
+                <InstallAppButton class="mb-2" :collapsed="collapseLabels" />
                 <button
                     v-if="canClearChats"
                     type="button"
@@ -627,7 +628,6 @@ onUnmounted(() => {
                 </button>
 
                 <div class="ml-auto flex items-center gap-1.5">
-                    <InstallAppButton />
                     <Link
                         v-if="canAccessPage('messenger')"
                         :href="route('messenger.index')"

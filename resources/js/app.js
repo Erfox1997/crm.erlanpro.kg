@@ -10,6 +10,14 @@ import { isNetworkError, isQuietError } from './utils/clientError';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
+if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.()) {
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        window.__crmInstallPrompt = event;
+        window.dispatchEvent(new Event('crm-install-ready'));
+    });
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.()) {
     window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
