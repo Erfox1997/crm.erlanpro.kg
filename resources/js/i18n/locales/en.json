@@ -488,6 +488,7 @@
       "needPayment": "Enter cash or card payment.",
       "manualHint": "Name and amount. Full payment: cash and card.",
       "itemName": "Name",
+      "generalTotal": "Total",
       "itemAmount": "Amount",
       "addLine": "Add line",
       "manualNeedLine": "Enter a name and an amount.",

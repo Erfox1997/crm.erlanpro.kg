@@ -63,6 +63,10 @@ function money(value) {
     })} ${t('dashboard.som')}`;
 }
 
+function useGeneralTotal(line) {
+    line.name = t('messenger.sell.generalTotal');
+}
+
 function addLine() {
     lines.value.push({ name: '', amount: '' });
 }
@@ -164,10 +168,7 @@ async function submit() {
     <Modal :show="show" max-width="lg" @close="emit('close')">
         <div class="flex max-h-[90vh] flex-col">
             <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                <div>
-                    <h3 class="text-base font-semibold text-slate-900">{{ t('messenger.sell.title') }}</h3>
-                    <p class="text-xs text-slate-500">{{ t('messenger.sell.manualHint') }}</p>
-                </div>
+                <h3 class="text-base font-semibold text-slate-900">{{ t('messenger.sell.title') }}</h3>
                 <button
                     type="button"
                     class="rounded-full p-2 text-slate-500 hover:bg-slate-100"
@@ -184,19 +185,32 @@ async function submit() {
                         :key="index"
                         class="grid grid-cols-[1fr_8rem_auto] gap-2"
                     >
-                        <input
-                            v-model="line.name"
-                            type="text"
-                            maxlength="255"
-                            class="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3 py-2 text-sm text-slate-900 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
-                            :placeholder="t('messenger.sell.itemName')"
-                        >
+                        <div class="relative">
+                            <input
+                                v-model="line.name"
+                                type="text"
+                                maxlength="255"
+                                class="w-full rounded-xl border border-slate-200 bg-[#f7f9fc] py-2 pl-3 pr-10 text-sm text-slate-900 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                :placeholder="t('messenger.sell.itemName')"
+                            >
+                            <button
+                                type="button"
+                                class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#2f6bff] hover:bg-blue-50"
+                                :aria-label="t('messenger.sell.generalTotal')"
+                                @click="useGeneralTotal(line)"
+                            >
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
+                            </button>
+                        </div>
                         <input
                             v-model="line.amount"
                             type="number"
                             min="0"
                             step="1"
-                            class="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3 py-2 text-sm text-slate-900 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                            inputmode="decimal"
+                            class="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3 py-2 text-sm text-slate-900 [appearance:textfield] focus:border-[#2f6bff] focus:ring-[#2f6bff] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                             :placeholder="t('messenger.sell.itemAmount')"
                         >
                         <button
@@ -221,47 +235,51 @@ async function submit() {
                     <p class="text-2xl font-bold text-slate-900">{{ money(total) }}</p>
                 </div>
 
-                <div>
-                    <p class="text-sm font-semibold text-slate-800">{{ t('messenger.sell.payment') }}</p>
-                    <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                        <label class="block text-xs font-medium text-slate-500">
-                            {{ t('messenger.sell.cash') }}
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <label class="block text-xs font-medium text-slate-500">
+                        {{ t('messenger.sell.cash') }}
+                        <span class="relative mt-1 block">
                             <input
                                 v-model="paymentCash"
                                 type="number"
                                 min="0"
                                 step="1"
-                                class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                inputmode="decimal"
+                                class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 [appearance:textfield] focus:border-[#2f6bff] focus:ring-[#2f6bff] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                             >
                             <button
                                 type="button"
-                                class="mt-1 text-xs font-semibold text-[#2f6bff]"
+                                class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#2f6bff] hover:bg-blue-50"
                                 @click="fillRemainder('cash')"
                             >
-                                {{ t('messenger.sell.fillRemainder') }}
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
                             </button>
-                        </label>
-                        <label class="block text-xs font-medium text-slate-500">
-                            {{ t('messenger.sell.card') }}
+                        </span>
+                    </label>
+                    <label class="block text-xs font-medium text-slate-500">
+                        {{ t('messenger.sell.card') }}
+                        <span class="relative mt-1 block">
                             <input
                                 v-model="paymentCard"
                                 type="number"
                                 min="0"
                                 step="1"
-                                class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                inputmode="decimal"
+                                class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 [appearance:textfield] focus:border-[#2f6bff] focus:ring-[#2f6bff] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                             >
                             <button
                                 type="button"
-                                class="mt-1 text-xs font-semibold text-[#2f6bff]"
+                                class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#2f6bff] hover:bg-blue-50"
                                 @click="fillRemainder('card')"
                             >
-                                {{ t('messenger.sell.fillRemainder') }}
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
                             </button>
-                        </label>
-                    </div>
-                    <p class="mt-2 text-xs font-semibold" :class="paymentOk ? 'text-emerald-600' : 'text-slate-500'">
-                        {{ paymentOk ? t('messenger.sell.closed') : t('messenger.sell.remaining', { amount: money(Math.abs(paymentGap)) }) }}
-                    </p>
+                        </span>
+                    </label>
                 </div>
 
                 <p v-if="error" class="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{{ error }}</p>
@@ -286,3 +304,17 @@ async function submit() {
         </div>
     </Modal>
 </template>
+
+<style scoped>
+input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+    appearance: none;
+}
+</style>
