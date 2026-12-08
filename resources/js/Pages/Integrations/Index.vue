@@ -266,14 +266,9 @@ function wappiCanSave() {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="text-xl font-semibold text-gray-800">
-                {{ title }}
-            </h2>
-        </template>
-
-        <div class="py-8">
-            <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-4xl">
+                <h1 class="mb-5 text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
                 <div
                     v-if="loadError"
                     class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
@@ -292,7 +287,7 @@ function wappiCanSave() {
                     <section
                         v-for="item in integrationItems"
                         :key="item.provider"
-                        class="rounded-xl border bg-white p-6 shadow-sm"
+                        class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-900/5"
                         :class="providerAccent[item.provider]"
                     >
                         <div class="flex min-w-0 gap-4">
@@ -343,9 +338,6 @@ function wappiCanSave() {
                             v-if="isGoogleProvider(item.provider)"
                             class="mt-5 space-y-3"
                         >
-                            <p class="text-xs leading-relaxed text-slate-500">
-                                {{ t('integrations.googleHint') }}
-                            </p>
                             <div class="flex flex-wrap gap-2">
                                 <a
                                     :href="item.oauth_url"
@@ -546,9 +538,6 @@ function wappiCanSave() {
                                     "
                                     autocomplete="off"
                                 />
-                                <p class="mt-2 text-xs text-slate-500">
-                                    {{ t('integrations.telegramHint') }}
-                                </p>
                                 <InputError
                                     class="mt-2"
                                     :message="forms.telegram?.errors?.api_token"
@@ -628,9 +617,6 @@ function wappiCanSave() {
                                     "
                                     autocomplete="off"
                                 />
-                                <p class="mt-2 text-xs text-slate-500">
-                                    {{ t('integrations.shopHint') }}
-                                </p>
                                 <InputError
                                     class="mt-2"
                                     :message="forms.shop?.errors?.api_token"
@@ -676,16 +662,6 @@ function wappiCanSave() {
                                     "
                                     autocomplete="off"
                                 />
-                                <p class="mt-2 text-xs text-slate-500">
-                                    {{ t('integrations.openaiFrom') }}
-                                    <a
-                                        href="https://platform.openai.com/api-keys"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-teal-700 underline"
-                                    >platform.openai.com</a>.
-                                    {{ t('integrations.openaiMessenger') }}
-                                </p>
                                 <InputError
                                     class="mt-2"
                                     :message="forms.chatgpt?.errors?.api_token"
@@ -716,9 +692,6 @@ function wappiCanSave() {
                                         {{ item.model }}
                                     </option>
                                 </select>
-                                <p class="mt-2 text-xs text-slate-500">
-                                    {{ t('integrations.modelHint') }}
-                                </p>
                                 <InputError
                                     class="mt-2"
                                     :message="forms.chatgpt?.errors?.model"

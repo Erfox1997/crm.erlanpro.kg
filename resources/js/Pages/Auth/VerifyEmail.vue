@@ -2,7 +2,6 @@
 import { computed } from 'vue';
 import GuestLayout from '@/Layouts/GuestLayout.vue';
 import InputError from '@/Components/InputError.vue';
-import PrimaryButton from '@/Components/PrimaryButton.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { useI18n } from 'vue-i18n';
 
@@ -42,19 +41,20 @@ const verificationLinkSent = computed(
         <InputError class="mb-4" :message="form.errors.email" />
 
         <form @submit.prevent="submit">
-            <div class="mt-4 flex items-center justify-between">
-                <PrimaryButton
-                    :class="{ 'opacity-25': form.processing }"
+            <div class="mt-6 flex flex-col gap-4">
+                <button
+                    type="submit"
+                    class="inline-flex w-full items-center justify-center rounded-full bg-[#2f6bff] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_-12px_rgba(47,107,255,0.9)] transition hover:bg-[#2457d6] disabled:opacity-25"
                     :disabled="form.processing"
                 >
                     {{ t('auth.verify.resend') }}
-                </PrimaryButton>
+                </button>
 
                 <Link
                     :href="route('logout')"
                     method="post"
                     as="button"
-                    class="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                    class="text-center text-sm font-medium text-slate-500 hover:text-[#2f6bff]"
                 >
                     {{ t('auth.verify.logout') }}
                 </Link>

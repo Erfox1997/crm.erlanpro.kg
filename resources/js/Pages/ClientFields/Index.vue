@@ -239,101 +239,104 @@ function destroyField(field) {
         preserveScroll: true,
     });
 }
+
+function typeLabel(type) {
+    return t(`clientFields.type.${type}`);
+}
 </script>
 
 <template>
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <div class="bg-slate-100 py-8 sm:py-10">
-            <div class="mx-auto max-w-3xl px-4 sm:px-6">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-3xl">
                 <div
                     v-if="$page.props.flash?.success"
-                    class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+                    class="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
                 >
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div class="mb-6 flex flex-col items-center gap-3">
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
                     <button
                         type="button"
-                        class="rounded-lg bg-slate-800 px-8 py-2.5 text-sm font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-slate-700"
+                        class="inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
                         @click="openCreateModal"
                     >
                         {{ t('clientFields.addFields') }}
                     </button>
-                    <p class="max-w-xl text-center text-xs leading-relaxed text-slate-500">
-                        {{ t('clientFields.defaultHint') }}
-                    </p>
                 </div>
 
-                <div class="overflow-hidden rounded-xl bg-white shadow-lg">
-                    <div class="flex flex-col sm:flex-row">
-                        <div class="flex items-center justify-center border-b border-slate-100 bg-white px-8 py-10 sm:w-[34%] sm:border-b-0 sm:border-r">
-                            <div class="flex h-28 w-28 items-center justify-center rounded-full bg-slate-800 shadow-md">
-                                <svg class="h-14 w-14 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                </svg>
-                            </div>
-                        </div>
-
-                        <div class="min-w-0 flex-1 px-6 py-4 sm:px-8 sm:py-6">
-                            <div
-                                v-if="fields.length === 0"
-                                class="flex h-full min-h-[12rem] items-center justify-center py-8 text-center text-sm text-slate-400"
-                            >
-                                {{ t('clientFields.notAdded') }}
-                            </div>
-
-                            <ul v-else class="divide-y divide-slate-100">
-                                <li
-                                    v-for="field in fields"
-                                    :key="field.id"
-                                    class="flex items-center justify-between gap-4 py-3.5"
-                                >
-                                    <span class="text-sm text-slate-700">
-                                        {{ field.label }}:
-                                        <span
-                                            v-if="field.is_default"
-                                            class="ml-1 text-xs font-normal text-slate-400"
-                                        >
-                                            {{ t('clientFields.defaultBadge') }}
-                                        </span>
-                                        <span
-                                            v-if="field.show_in_messenger"
-                                            class="ml-1 text-xs font-normal text-emerald-600"
-                                        >
-                                            {{ t('clientFields.chatName') }}
-                                        </span>
-                                    </span>
-
-                                    <div class="flex shrink-0 items-center gap-2">
-                                        <button
-                                            type="button"
-                                            class="flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
-                                            :title="t('clientFields.editTitleAttr')"
-                                            @click="openEditModal(field)"
-                                        >
-                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
-                                            </svg>
-                                        </button>
-                                        <button
-                                            v-if="!field.is_default"
-                                            type="button"
-                                            class="flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                                            :title="t('clientFields.deleteTitleAttr')"
-                                            @click="destroyField(field)"
-                                        >
-                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
-                                            </svg>
-                                        </button>
-                                    </div>
-                                </li>
-                            </ul>
-                        </div>
+                <div class="mt-5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
+                    <div
+                        v-if="fields.length === 0"
+                        class="px-6 py-16 text-center text-sm text-slate-400"
+                    >
+                        {{ t('clientFields.notAdded') }}
                     </div>
+
+                    <ul v-else class="divide-y divide-slate-100">
+                        <li
+                            v-for="field in fields"
+                            :key="field.id"
+                            class="flex items-center gap-3 px-4 py-3.5 sm:px-5"
+                        >
+                            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-sm font-semibold text-[#2f6bff]">
+                                {{ field.label.trim().charAt(0).toUpperCase() }}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-sm font-semibold text-slate-900">{{ field.label }}</p>
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                                        {{ typeLabel(field.type) }}
+                                    </span>
+                                    <span
+                                        v-if="field.is_required"
+                                        class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+                                    >
+                                        {{ t('clientFields.required') }}
+                                    </span>
+                                    <span
+                                        v-if="field.is_default"
+                                        class="rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-500"
+                                    >
+                                        {{ t('clientFields.defaultBadge') }}
+                                    </span>
+                                    <span
+                                        v-if="field.show_in_messenger"
+                                        class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"
+                                    >
+                                        {{ t('clientFields.chatName') }}
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1">
+                                <button
+                                    type="button"
+                                    class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                    :title="t('clientFields.editTitleAttr')"
+                                    @click="openEditModal(field)"
+                                >
+                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+                                    </svg>
+                                </button>
+                                <button
+                                    v-if="!field.is_default"
+                                    type="button"
+                                    class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                    :title="t('clientFields.deleteTitleAttr')"
+                                    @click="destroyField(field)"
+                                >
+                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
                 </div>
             </div>
         </div>
@@ -343,9 +346,6 @@ function destroyField(field) {
                 <h3 class="text-lg font-semibold text-slate-900">
                     {{ t('clientFields.newFields') }}
                 </h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ t('clientFields.newHint') }}
-                </p>
 
                 <form
                     class="mt-5 space-y-4"
@@ -437,9 +437,6 @@ function destroyField(field) {
                                 >
                                 <span>
                                     {{ t('clientFields.messengerName') }}
-                                    <span class="block text-xs text-slate-500">
-                                        {{ t('clientFields.messengerHint') }}
-                                    </span>
                                     <span
                                         v-if="existingMessengerFieldId() !== null"
                                         class="mt-1 block text-xs text-amber-600"
@@ -579,12 +576,7 @@ function destroyField(field) {
                             class="mt-0.5 rounded border-slate-300 text-emerald-600"
                             :disabled="existingMessengerFieldId() !== null && existingMessengerFieldId() !== selectedField?.id"
                         >
-                        <span>
-                            {{ t('clientFields.messengerName') }}
-                            <span class="block text-xs text-slate-500">
-                                {{ t('clientFields.messengerHintEdit') }}
-                            </span>
-                        </span>
+                        <span>{{ t('clientFields.messengerName') }}</span>
                     </label>
 
                     <div class="flex justify-end gap-2">

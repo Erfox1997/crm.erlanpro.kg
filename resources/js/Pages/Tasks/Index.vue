@@ -61,12 +61,9 @@ function statusLabel(task) {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="text-xl font-semibold text-gray-800">{{ title }}</h2>
-        </template>
-
-        <div class="py-8">
-            <div class="mx-auto max-w-5xl space-y-4 px-4 sm:px-6 lg:px-8">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-5xl space-y-4">
+                <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
                 <div
                     v-if="$page.props.flash?.success"
                     class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
@@ -81,7 +78,7 @@ function statusLabel(task) {
                         type="button"
                         class="rounded-full px-3 py-1.5 text-sm font-medium transition"
                         :class="filter === item.value
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-[#2f6bff] text-white'
                             : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'"
                         @click="setFilter(item.value)"
                     >
@@ -89,7 +86,7 @@ function statusLabel(task) {
                     </button>
                 </div>
 
-                <div class="overflow-hidden rounded-xl border bg-white shadow-sm">
+                <div class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
                     <ul class="divide-y divide-slate-100">
                         <li
                             v-for="task in tasks"

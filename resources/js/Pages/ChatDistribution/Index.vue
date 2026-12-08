@@ -43,8 +43,8 @@ function submit() {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <div class="bg-slate-100 py-8 sm:py-10">
-            <div class="mx-auto max-w-3xl px-4 sm:px-6">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-3xl">
                 <div
                     v-if="$page.props.flash?.success"
                     class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
@@ -52,15 +52,10 @@ function submit() {
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div class="mb-6">
-                    <h1 class="text-xl font-semibold text-slate-900">{{ t('chatDistribution.title') }}</h1>
-                    <p class="mt-1 text-sm text-slate-500">
-                        {{ t('chatDistribution.subtitleFull') }}
-                    </p>
-                </div>
+                <h1 class="mb-5 text-[26px] font-bold tracking-tight text-slate-900">{{ t('chatDistribution.title') }}</h1>
 
                 <form
-                    class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm"
+                    class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5"
                     @submit.prevent="submit"
                 >
                     <div class="space-y-3 p-5 sm:p-6">
@@ -70,7 +65,7 @@ function submit() {
                             class="flex cursor-pointer gap-3 rounded-xl border p-4 transition"
                             :class="
                                 form.mode === option.value
-                                    ? 'border-indigo-400 bg-indigo-50/60 ring-1 ring-indigo-200'
+                                    ? 'border-[#2f6bff] bg-blue-50 ring-1 ring-[#2f6bff]/20'
                                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                             "
                         >
@@ -84,9 +79,6 @@ function submit() {
                             <div class="min-w-0">
                                 <p class="text-sm font-semibold text-slate-900">
                                     {{ option.label }}
-                                </p>
-                                <p class="mt-1 text-sm text-slate-500">
-                                    {{ option.description }}
                                 </p>
                             </div>
                         </label>

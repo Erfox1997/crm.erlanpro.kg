@@ -26,6 +26,7 @@ class CrmPageCatalog
             'positions' => 'Должности',
             'employees' => 'Сотрудники',
             'chat-distribution' => 'Распределение чата',
+            'mobile-app' => 'Приложение',
         ];
     }
 
@@ -120,6 +121,10 @@ class CrmPageCatalog
 
         if (str_starts_with($routeName, 'chat-distribution.')) {
             return 'chat-distribution';
+        }
+
+        if ($routeName === 'mobile-app.index') {
+            return 'mobile-app';
         }
 
         if (str_starts_with($routeName, 'clients.')) {

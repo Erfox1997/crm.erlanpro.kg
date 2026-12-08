@@ -7,6 +7,7 @@ android {
         applicationId "kg.erlanpro.crm.messenger"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // Raise versionCode for every new APK, then enter the same number in the admin app page.
         versionCode 2
         versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

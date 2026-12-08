@@ -213,7 +213,7 @@ function captionPreview(caption) {
                             class="px-4 py-8 text-center text-sm text-slate-500"
                         >
                             <template v-if="instagramConnected">
-                                {{ t('comments.loadHint') }}
+                                {{ t('comments.empty') }}
                             </template>
                             <template v-else>
                                 {{ t('comments.needIg') }}

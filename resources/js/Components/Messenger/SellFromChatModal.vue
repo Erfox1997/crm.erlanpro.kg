@@ -5,6 +5,7 @@ import Modal from '@/Components/Modal.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import { localeTag } from '@/i18n';
+import { readableError } from '@/utils/clientError';
 import { useForm } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -235,7 +236,7 @@ async function loadCatalog() {
             loadError.value = t('messenger.sell.errEmptyCatalog');
         }
     } catch (error) {
-        loadError.value = error.message || t('messenger.sell.errLoad');
+        loadError.value = readableError(error, t('messenger.sell.errLoad'));
     } finally {
         loading.value = false;
     }
@@ -334,7 +335,7 @@ async function saveDraft() {
         hasDraft.value = true;
         draftStatus.value = t('messenger.sell.draftSaved');
     } catch (error) {
-        actionError.value = error.message || t('messenger.sell.errDraftSave');
+        actionError.value = readableError(error, t('messenger.sell.errDraftSave'));
     } finally {
         draftSaving.value = false;
     }

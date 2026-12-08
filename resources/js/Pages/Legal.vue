@@ -25,10 +25,13 @@ const aboutParagraphs = computed(() =>
 <template>
     <Head :title="t('legal.title')" />
 
-    <div class="min-h-screen bg-slate-50 text-slate-800">
-        <PublicSiteHeader />
+    <div class="min-h-screen bg-[#f3f7fd] font-landing text-[#0e1b33]">
+        <PublicSiteHeader variant="landing" />
 
         <main class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+            <div
+                class="rounded-3xl bg-white px-6 py-8 shadow-[0_18px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 sm:px-10"
+            >
             <h1 class="text-2xl font-bold text-slate-900">
                 {{ t('legal.heading') }}
             </h1>
@@ -70,7 +73,7 @@ const aboutParagraphs = computed(() =>
                     </p>
                 </section>
 
-                <section class="mb-8">
+                <section id="contacts" class="mb-8 scroll-mt-28">
                     <h2 class="text-lg font-semibold text-slate-900">
                         {{ t('legal.contacts') }}
                     </h2>
@@ -78,26 +81,27 @@ const aboutParagraphs = computed(() =>
                         {{ t('common.email') }}:
                         <a
                             :href="`mailto:${legal.contact_email}`"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >{{ legal.contact_email }}</a
                         ><br />
                         {{ t('common.phone') }}:
                         <a
                             :href="`tel:${legal.contact_phone.replace(/\s/g, '')}`"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >{{ legal.contact_phone }}</a
                         ><br />
                         {{ t('legal.site') }}:
                         <a
                             :href="legal.site_url"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >{{ legal.site_url }}</a
                         >
                     </p>
                 </section>
             </div>
+            </div>
         </main>
 
-        <PublicSiteFooter />
+        <PublicSiteFooter variant="landing" />
     </div>
 </template>

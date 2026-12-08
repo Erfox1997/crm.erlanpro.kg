@@ -712,9 +712,6 @@ function deleteItem(item) {
                                 <h3 class="text-lg font-semibold text-slate-900">
                                     {{ t('quickReplies.empty') }}
                                 </h3>
-                                <p class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
-                                    {{ t('quickReplies.emptyHintFull') }}
-                                </p>
                                 <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
                                     <button
                                         type="button"
@@ -942,9 +939,6 @@ function deleteItem(item) {
                 <h3 class="text-lg font-semibold text-slate-900">
                     {{ t('quickReplies.newTitle') }}
                 </h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ t('quickReplies.createHint') }}
-                </p>
             </div>
 
             <form

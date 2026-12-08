@@ -36,13 +36,9 @@ const form = useForm({
 <template>
     <section>
         <header>
-            <h2 class="text-lg font-medium text-gray-900">
-                {{ t('profile.title') }}
+            <h2 class="text-lg font-semibold text-slate-900">
+                {{ t('profile.information') }}
             </h2>
-
-            <p class="mt-1 text-sm text-gray-600">
-                {{ t('profile.subtitle') }}
-            </p>
         </header>
 
         <form
@@ -95,31 +91,11 @@ const form = useForm({
                     autocomplete="off"
                 />
 
-                <p class="mt-1 text-xs text-slate-500">
-                    {{ t('profile.telegramWithoutAt') }}
-                    <template v-if="managerBotUsername">
-                        {{ t('profile.telegramThenOpen') }}
-                        <a
-                            :href="`https://t.me/${managerBotUsername}`"
-                            target="_blank"
-                            rel="noopener"
-                            class="font-medium text-sky-700 underline"
-                        >@{{ managerBotUsername }}</a>
-                        {{ t('profile.telegramAndStart') }}
-                    </template>
-                    <template v-else>
-                        {{ t('profile.telegramThenStartBot') }}
-                    </template>
-                    <span
-                        class="ml-1 font-medium"
-                        :class="telegramLinked ? 'text-emerald-600' : 'text-amber-600'"
-                    >
-                        {{
-                            telegramLinked
-                                ? t('profile.telegramLinked')
-                                : t('profile.telegramWaiting')
-                        }}
-                    </span>
+                <p
+                    class="mt-1 text-xs font-medium"
+                    :class="telegramLinked ? 'text-emerald-600' : 'text-amber-600'"
+                >
+                    {{ telegramLinked ? t('profile.telegramLinked') : t('profile.telegramWaiting') }}
                 </p>
 
                 <InputError class="mt-2" :message="form.errors.telegram_username" />

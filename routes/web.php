@@ -3,10 +3,12 @@
 use App\Http\Controllers\Admin\CompanyController as AdminCompanyController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\LegalController as AdminLegalController;
+use App\Http\Controllers\Admin\MobileAppReleaseController as AdminMobileAppReleaseController;
 use App\Http\Controllers\Admin\PaymentRequisiteController as AdminPaymentRequisiteController;
 use App\Http\Controllers\Admin\RuleUpdateController as AdminRuleUpdateController;
 use App\Http\Controllers\Admin\TariffController as AdminTariffController;
 use App\Http\Controllers\RuleUpdateController;
+use App\Models\Tariff;
 use App\Support\PlatformLegalDetails;
 use App\Http\Controllers\BroadcastController;
 use App\Http\Controllers\ChatDistributionController;
@@ -20,6 +22,7 @@ use App\Http\Controllers\FunnelController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\DevicePushTokenController;
 use App\Http\Controllers\MobileAppController;
+use App\Http\Controllers\MobileAppPageController;
 use App\Http\Controllers\MessengerController;
 use App\Http\Controllers\MessengerQuickReplyController;
 use App\Http\Controllers\GoogleOAuthController;
@@ -62,6 +65,8 @@ Route::post('/webhooks/telegram-support/{secret}', [TelegramSupportWebhookContro
 Route::get('/tma', [TelegramMiniAppController::class, 'entry'])->name('tma.entry');
 Route::post('/tma/auth', [TelegramMiniAppController::class, 'auth'])->name('tma.auth');
 Route::get('/app', [MobileAppController::class, 'entry'])->name('mobile.app.entry');
+Route::get('/mobile-app', [MobileAppPageController::class, 'index'])->name('mobile-app.index');
+Route::get('/mobile-app/download', [MobileAppPageController::class, 'download'])->name('mobile-app.download');
 Route::get('/tma/support', [TelegramSupportMiniAppController::class, 'entry'])->name('tma.support.entry');
 Route::post('/tma/support/bootstrap', [TelegramSupportMiniAppController::class, 'bootstrap'])->name('tma.support.bootstrap');
 Route::post('/tma/support/apply', [TelegramSupportMiniAppController::class, 'apply'])->name('tma.support.apply');
@@ -90,13 +95,47 @@ Route::get('/media/wappi-outbound/{filename}', [WappiOutboundMediaController::cl
     ->where('filename', '[a-zA-Z0-9._-]+')
     ->name('wappi.outbound-media');
 
-Route::get('/', function () {
+$activePublicTariffs = function () {
+    return Tariff::query()
+        ->where('is_active', true)
+        ->orderBy('sort_order')
+        ->orderBy('id')
+        ->get()
+        ->map(fn (Tariff $tariff) => [
+            'id' => $tariff->id,
+            'name' => $tariff->name,
+            'price' => (float) $tariff->price,
+            'original_price' => $tariff->original_price !== null ? (float) $tariff->original_price : null,
+            'duration_days' => $tariff->duration_days,
+            'is_free' => (bool) $tariff->is_free,
+            'max_employees' => $tariff->max_employees,
+        ]);
+};
+
+Route::get('/', function () use ($activePublicTariffs) {
+    $tariffs = $activePublicTariffs();
+
+    $legal = PlatformLegalDetails::forFrontend();
+
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
         'appName' => config('app.name'),
+        'tariffs' => $tariffs,
+        'contacts' => [
+            'email' => $legal['contact_email'],
+            'phone' => $legal['contact_phone'],
+        ],
     ]);
 });
+
+Route::get('/pricing', function () use ($activePublicTariffs) {
+    return Inertia::render('PublicTariffs', [
+        'canLogin' => Route::has('login'),
+        'canRegister' => Route::has('register'),
+        'tariffs' => $activePublicTariffs(),
+    ]);
+})->name('pricing');
 
 Route::get('/privacy', function () {
     $supportBot = ltrim((string) config('services.telegram.support_bot_username', 'ErlanProtask_bot'), '@');
@@ -141,6 +180,8 @@ Route::middleware(['auth', 'verified', 'platform.admin'])
         Route::delete('companies/{company}', [AdminCompanyController::class, 'destroy'])->name('companies.destroy');
         Route::get('payment-requisites', [AdminPaymentRequisiteController::class, 'edit'])->name('payment-requisites.edit');
         Route::post('payment-requisites', [AdminPaymentRequisiteController::class, 'update'])->name('payment-requisites.update');
+        Route::get('mobile-app', [AdminMobileAppReleaseController::class, 'edit'])->name('mobile-app.edit');
+        Route::post('mobile-app', [AdminMobileAppReleaseController::class, 'update'])->name('mobile-app.update');
         Route::get('legal', [AdminLegalController::class, 'edit'])->name('legal.edit');
         Route::put('legal', [AdminLegalController::class, 'update'])->name('legal.update');
         Route::get('rule-updates', [AdminRuleUpdateController::class, 'index'])->name('rule-updates.index');
@@ -225,6 +266,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::get('/shop-sales/report', [ShopSaleController::class, 'report'])->name('shop-sales.report');
     Route::get('/shop-sales/catalog', [ShopSaleController::class, 'catalog'])->name('shop-sales.catalog');
     Route::post('/shop-sales/conversations/{conversation}', [ShopSaleController::class, 'store'])->name('shop-sales.store');
+    Route::post('/shop-sales/conversations/{conversation}/manual', [ShopSaleController::class, 'storeManual'])->name('shop-sales.store-manual');
     Route::post('/shop-sales/conversations/{conversation}/quote', [ShopSaleController::class, 'quote'])->name('shop-sales.quote');
     Route::get('/shop-sales/conversations/{conversation}/draft', [ShopSaleController::class, 'showDraft'])->name('shop-sales.draft.show');
     Route::put('/shop-sales/conversations/{conversation}/draft', [ShopSaleController::class, 'saveDraft'])->name('shop-sales.draft.save');

@@ -136,8 +136,8 @@ function destroyPosition(position) {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <div class="bg-slate-100 py-8 sm:py-10">
-            <div class="mx-auto max-w-4xl px-4 sm:px-6">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-4xl">
                 <div
                     v-if="$page.props.flash?.success"
                     class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
@@ -145,23 +145,18 @@ function destroyPosition(position) {
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <h1 class="text-xl font-semibold text-slate-900">{{ t('positions.title') }}</h1>
-                        <p class="mt-1 text-sm text-slate-500">
-                            {{ t('positions.subtitle') }}
-                        </p>
-                    </div>
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ t('positions.title') }}</h1>
                     <button
                         type="button"
-                        class="inline-flex items-center justify-center rounded-lg bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"
+                        class="inline-flex items-center justify-center rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
                         @click="openCreateModal"
                     >
                         {{ t('positions.add') }}
                     </button>
                 </div>
 
-                <div class="overflow-hidden rounded-xl bg-white shadow-lg">
+                <div class="mt-5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
                     <div
                         v-if="positions.length === 0"
                         class="px-6 py-16 text-center text-sm text-slate-400"
@@ -218,9 +213,6 @@ function destroyPosition(position) {
         <Modal :show="showCreateModal" max-width="2xl" @close="showCreateModal = false">
             <form class="p-6" @submit.prevent="submitCreate">
                 <h3 class="text-lg font-semibold text-slate-900">{{ t('positions.new') }}</h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ t('positions.newHint') }}
-                </p>
 
                 <div class="mt-5">
                     <InputLabel for="position-name" :value="t('positions.name')" />

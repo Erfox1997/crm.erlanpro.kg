@@ -114,9 +114,66 @@ class ShopSaleController extends Controller
             ->pluck('avg_response_seconds')
             ->filter(fn ($value) => $value !== null);
 
+        $groupedDays = [];
+        $daySales = ShopSale::query()
+            ->where('company_id', $companyId)
+            ->where('status', '!=', ShopSale::STATUS_CANCELLED)
+            ->whereBetween('created_at', [$start, $end])
+            ->get(['created_at', 'total_amount', 'payload']);
+
+        foreach ($daySales as $sale) {
+            $key = $sale->created_at?->toDateString();
+            if (! $key) {
+                continue;
+            }
+
+            if (! isset($groupedDays[$key])) {
+                $groupedDays[$key] = [
+                    'date' => $key,
+                    'sales_count' => 0,
+                    'total_amount' => 0.0,
+                    'cash' => 0.0,
+                    'card' => 0.0,
+                ];
+            }
+
+            $payload = $sale->payload ?? [];
+            $groupedDays[$key]['sales_count']++;
+            $groupedDays[$key]['total_amount'] += (float) $sale->total_amount;
+            $groupedDays[$key]['cash'] += (float) ($payload['payment_cash'] ?? 0);
+            $groupedDays[$key]['card'] += (float) ($payload['payment_card'] ?? 0);
+        }
+
+        $lastDay = $end->copy()->startOfDay();
+        $today = now()->startOfDay();
+        if ($lastDay->gt($today)) {
+            $lastDay = $today;
+        }
+
+        $days = [];
+        $cursor = $start->copy()->startOfDay();
+        if ($cursor->lte($lastDay)) {
+            while ($cursor->lte($lastDay)) {
+                $key = $cursor->toDateString();
+                $row = $groupedDays[$key] ?? [
+                    'date' => $key,
+                    'sales_count' => 0,
+                    'total_amount' => 0,
+                    'cash' => 0,
+                    'card' => 0,
+                ];
+                $row['total_amount'] = round((float) $row['total_amount'], 2);
+                $row['cash'] = round((float) $row['cash'], 2);
+                $row['card'] = round((float) $row['card'], 2);
+                $days[] = $row;
+                $cursor->addDay();
+            }
+        }
+
         return Inertia::render('ShopSales/Report', [
             'month' => $month,
             'managers' => $managers,
+            'days' => $days,
             'totals' => [
                 'sales_count' => $managers->sum('sales_count'),
                 'total_amount' => round($managers->sum('total_amount'), 2),
@@ -284,6 +341,85 @@ class ShopSaleController extends Controller
             ->route('messenger.index', ['conversation' => $conversation->id]);
     }
 
+    public function storeManual(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $companyId = (int) $user->company_id;
+        abort_unless($conversation->company_id === $companyId, 403);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.name' => ['required', 'string', 'max:255'],
+            'items.*.amount' => ['required', 'numeric', 'min:0.01'],
+            'payment_cash' => ['nullable', 'numeric', 'min:0'],
+            'payment_card' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $items = [];
+        $total = 0.0;
+        foreach ($data['items'] as $item) {
+            $amount = round((float) $item['amount'], 2);
+            $items[] = [
+                'name' => trim((string) $item['name']),
+                'amount' => $amount,
+            ];
+            $total += $amount;
+        }
+        $total = round($total, 2);
+
+        $cash = round((float) ($data['payment_cash'] ?? 0), 2);
+        $card = round((float) ($data['payment_card'] ?? 0), 2);
+        $paid = round($cash + $card, 2);
+
+        if (abs($paid - $total) > 0.009) {
+            throw ValidationException::withMessages([
+                'payments' => __('Оформление в долг недоступно. Оплатите полную сумму: :total (сейчас :paid).', [
+                    'total' => number_format($total, 0, '.', ' '),
+                    'paid' => number_format($paid, 0, '.', ' '),
+                ]),
+            ]);
+        }
+
+        $clientMeta = $this->clientMeta($conversation, []);
+        $shopSale = ShopSale::query()->create([
+            'company_id' => $companyId,
+            'user_id' => $user->id,
+            'conversation_id' => $conversation->id,
+            'client_id' => $conversation->client_id,
+            'shop_document_id' => null,
+            'shop_document_number' => null,
+            'status' => ShopSale::STATUS_SOLD,
+            'total_amount' => $total,
+            'payload' => [
+                'manual' => true,
+                'items' => $items,
+                'payment_cash' => $cash,
+                'payment_card' => $card,
+                'client_name' => $clientMeta['client_name'],
+                'client_phone' => $clientMeta['client_phone'],
+            ],
+        ]);
+
+        try {
+            $this->receipts->sendToConversation(
+                $conversation,
+                $this->receipts->formatManualSaleText($items, $total, $cash, $card),
+            );
+        } catch (\Throwable $e) {
+            return response()->json([
+                'ok' => true,
+                'sale_id' => $shopSale->id,
+                'warning' => __('Продажа создана, но чек не отправлен: :msg', ['msg' => $e->getMessage()]),
+            ]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'sale_id' => $shopSale->id,
+        ]);
+    }
+
     /**
      * Send a text-only quote (not a sale, no image, no shop document).
      */
@@ -422,6 +558,7 @@ class ShopSaleController extends Controller
         $companyId = (int) $user->company_id;
         abort_unless($shopSale->company_id === $companyId, 403);
         abort_if($shopSale->isCancelled(), 422, __('Продажа уже отменена.'));
+        abort_unless($shopSale->shop_document_id, 422, __('Эту продажу нельзя изменить.'));
 
         $integration = $this->shop->integrationForCompany($companyId);
         abort_unless($integration && $this->shop->isConnected($companyId), 422, __('Магазин не подключён.'));
@@ -473,6 +610,10 @@ class ShopSaleController extends Controller
         abort_unless($shopSale->company_id === $companyId, 403);
         abort_if($shopSale->isCancelled(), 422, __('Продажа уже отменена.'));
 
+        if ($shopSale->shop_document_id === null) {
+            return $this->cancelManualSale($shopSale);
+        }
+
         $integration = $this->shop->integrationForCompany($companyId);
         abort_unless($integration && $this->shop->isConnected($companyId), 422, __('Магазин не подключён.'));
 
@@ -489,6 +630,26 @@ class ShopSaleController extends Controller
                 $this->receipts->sendToConversation(
                     $shopSale->conversation,
                     $this->receipts->receiptTextForSale($shopSale->fresh(), 'cancelled'),
+                );
+            } catch (\Throwable $e) {
+                return back()->with('success', __('Продажа отменена, но сообщение не отправлено: :msg', ['msg' => $e->getMessage()]));
+            }
+        }
+
+        return back()->with('success', __('Продажа отменена, клиенту отправлено уведомление.'));
+    }
+
+    protected function cancelManualSale(ShopSale $shopSale): RedirectResponse
+    {
+        $shopSale->update(['status' => ShopSale::STATUS_CANCELLED]);
+
+        if ($shopSale->conversation) {
+            $amount = number_format((float) $shopSale->total_amount, 0, '.', ' ');
+
+            try {
+                $this->receipts->sendToConversation(
+                    $shopSale->conversation,
+                    "Продажа отменена\nСумма: {$amount} сом",
                 );
             } catch (\Throwable $e) {
                 return back()->with('success', __('Продажа отменена, но сообщение не отправлено: :msg', ['msg' => $e->getMessage()]));
@@ -569,7 +730,8 @@ class ShopSaleController extends Controller
         return [
             'id' => $sale->id,
             'shop_document_id' => $sale->shop_document_id,
-            'number' => $sale->shop_document_number,
+            'number' => $sale->shop_document_number ?: ($sale->shop_document_id ? null : (string) $sale->id),
+            'manual' => $sale->shop_document_id === null,
             'status' => $sale->status,
             'status_label' => match ($sale->status) {
                 ShopSale::STATUS_UPDATED => 'Изменена',
@@ -581,7 +743,8 @@ class ShopSaleController extends Controller
             'manager' => $sale->user?->name,
             'client' => $sale->client?->name ?? $sale->conversation?->participant_name,
             'payload' => $sale->payload,
-            'can_edit' => ! $sale->isCancelled(),
+            'can_edit' => ! $sale->isCancelled() && $sale->shop_document_id !== null,
+            'can_cancel' => ! $sale->isCancelled(),
         ];
     }
 }

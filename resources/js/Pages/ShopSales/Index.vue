@@ -104,20 +104,17 @@ function statusClass(status) {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <h2 class="text-xl font-semibold text-gray-800">{{ title }}</h2>
-                <Link
-                    :href="route('shop-sales.report')"
-                    class="text-sm font-medium text-amber-700 hover:text-amber-800"
-                >
-                    {{ t('shopSales.reportLink') }}
-                </Link>
-            </div>
-        </template>
-
-        <div class="py-8">
-            <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-6xl">
+                <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
+                    <Link
+                        :href="route('shop-sales.report')"
+                        class="text-sm font-semibold text-[#2f6bff] hover:text-[#2457d6]"
+                    >
+                        {{ t('shopSales.reportLink') }}
+                    </Link>
+                </div>
                 <div
                     v-if="$page.props.flash?.success"
                     class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
@@ -125,20 +122,12 @@ function statusClass(status) {
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div
-                    v-if="!shopConnected"
-                    class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-                >
-                    {{ t('shopSales.shopMissing') }}
-                    <Link :href="route('integrations.index')" class="font-medium underline">{{ t('shopSales.integrations') }}</Link>
-                </div>
-
-                <div class="mb-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border bg-white p-4 shadow-sm">
+                <div class="mb-4 flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-900/5">
                     <div>
                         <label class="block text-sm font-medium text-slate-700">{{ t('common.date') }}</label>
                         <input
                             type="date"
-                            class="mt-1 rounded-md border-slate-300 shadow-sm focus:border-amber-500 focus:ring-amber-500"
+                            class="mt-1 rounded-xl border-slate-200 shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                             :value="date"
                             @change="onDateChange"
                         >
@@ -149,7 +138,7 @@ function statusClass(status) {
                     </div>
                 </div>
 
-                <div class="overflow-hidden rounded-xl border bg-white shadow-sm">
+                <div class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
                     <div class="overflow-x-auto">
                         <table class="min-w-full divide-y divide-slate-200 text-sm">
                             <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -165,7 +154,7 @@ function statusClass(status) {
                             </thead>
                             <tbody class="divide-y divide-slate-100">
                                 <tr v-for="sale in rows" :key="sale.id">
-                                    <td class="px-4 py-3 font-medium text-slate-900">#{{ sale.number || sale.shop_document_id }}</td>
+                                    <td class="px-4 py-3 font-medium text-slate-900">#{{ sale.number || sale.shop_document_id || sale.id }}</td>
                                     <td class="px-4 py-3 text-slate-600">{{ sale.created_at }}</td>
                                     <td class="px-4 py-3 text-slate-700">{{ sale.client || '—' }}</td>
                                     <td class="px-4 py-3 text-slate-700">{{ sale.manager || '—' }}</td>
@@ -179,8 +168,9 @@ function statusClass(status) {
                                         </span>
                                     </td>
                                     <td class="px-4 py-3 text-right">
-                                        <div v-if="sale.can_edit" class="flex justify-end gap-2">
+                                        <div v-if="sale.can_edit || sale.can_cancel" class="flex justify-end gap-2">
                                             <button
+                                                v-if="sale.can_edit"
                                                 type="button"
                                                 class="text-xs font-medium text-amber-700 hover:underline"
                                                 @click="openEdit(sale)"
@@ -188,6 +178,7 @@ function statusClass(status) {
                                                 {{ t('common.edit') }}
                                             </button>
                                             <button
+                                                v-if="sale.can_cancel"
                                                 type="button"
                                                 class="text-xs font-medium text-red-600 hover:underline"
                                                 @click="cancelSale(sale)"

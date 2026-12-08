@@ -5,6 +5,10 @@ import { computed } from 'vue';
 const page = usePage();
 
 defineProps({
+    showName: {
+        type: Boolean,
+        default: true,
+    },
     showDomain: {
         type: Boolean,
         default: true,
@@ -40,14 +44,16 @@ const logoUrl = computed(
             class="shrink-0 rounded-xl object-cover"
             :class="iconClass"
         />
-        <span v-if="showDomain" class="min-w-0 truncate leading-tight">
+        <span v-if="showName || showDomain" class="min-w-0 truncate leading-tight">
             <span
+                v-if="showName"
                 class="block text-base font-semibold tracking-tight"
                 :class="light ? 'text-white' : 'text-slate-900'"
             >
                 {{ name }}
             </span>
             <span
+                v-if="showDomain"
                 class="block text-xs font-medium"
                 :class="light ? 'text-slate-400' : 'text-slate-500'"
             >

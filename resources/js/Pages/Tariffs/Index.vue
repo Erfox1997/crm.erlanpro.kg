@@ -90,20 +90,11 @@ function tariffFeatures(tariff) {
     <Head :title="t('tariffs.title')" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="text-xl font-semibold text-gray-800">{{ t('tariffs.title') }}</h2>
-        </template>
-
-        <div class="py-8">
-            <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-                <div class="mb-10 text-center">
-                    <h1 class="text-3xl font-bold tracking-tight text-slate-900">
-                        {{ t('tariffs.title') }}
-                    </h1>
-                    <p class="mx-auto mt-3 max-w-2xl text-slate-600">
-                        {{ t('tariffs.subtitle') }}
-                    </p>
-                </div>
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-6xl">
+                <h1 class="mb-6 text-[26px] font-bold tracking-tight text-slate-900">
+                    {{ t('tariffs.title') }}
+                </h1>
 
                 <div
                     class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3"
@@ -114,13 +105,13 @@ function tariffFeatures(tariff) {
                         class="group flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm ring-1 ring-slate-900/5 transition hover:-translate-y-0.5 hover:shadow-lg"
                         :class="
                             tariff.is_current
-                                ? 'border-teal-400 ring-2 ring-teal-100'
+                                ? 'border-[#2f6bff] ring-2 ring-blue-100'
                                 : 'border-slate-200'
                         "
                     >
                         <div
                             v-if="tariff.is_current"
-                            class="bg-gradient-to-r from-teal-600 to-emerald-500 px-4 py-2 text-center text-xs font-semibold uppercase tracking-wide text-white"
+                            class="bg-[#2f6bff] px-4 py-2 text-center text-xs font-semibold text-white"
                         >
                             {{ t('tariffs.yourPlan') }}
                         </div>
@@ -195,13 +186,6 @@ function tariffFeatures(tariff) {
                     ref="paymentSection"
                     class="mt-12 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
                 >
-                    <div
-                        v-if="selectedTariff"
-                        class="mb-6 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900"
-                    >
-                        {{ t('tariffs.selectedHint', { name: selectedTariff.name }) }}
-                    </div>
-
                     <div class="grid gap-8 lg:grid-cols-[1fr_auto]">
                         <div>
                             <p

@@ -3,9 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Models\Company;
+use App\Models\MessengerTask;
 use App\Services\Comments\CommentsUnreadService;
 use App\Services\Messenger\MessengerUnreadService;
 use App\Support\CrmPageCatalog;
+use App\Support\MobileAppRelease;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -53,11 +55,15 @@ class HandleInertiaRequests extends Middleware
             'subscription' => fn () => $this->sharedSubscription($request),
             'messengerUnread' => fn () => $this->sharedMessengerUnread($request),
             'commentsUnread' => fn () => $this->sharedCommentsUnread($request),
+            'tasksOpen' => fn () => $this->sharedTasksOpen($request),
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'warning' => $request->session()->get('warning'),
                 'error' => $request->session()->get('error'),
             ],
+            'mobileApp' => fn () => $request->user()
+                ? MobileAppRelease::forFrontend()
+                : null,
             'telegramMiniApp' => (bool) (
                 $request->session()->get('telegram_mini_app')
                 || $request->cookie('crm_tma')
@@ -115,6 +121,19 @@ class HandleInertiaRequests extends Middleware
         }
 
         return app(MessengerUnreadService::class)->totalUnreadForCompany((int) $user->company_id, $user);
+    }
+
+    private function sharedTasksOpen(Request $request): int
+    {
+        $user = $request->user();
+        if (! $user?->company_id) {
+            return 0;
+        }
+
+        return MessengerTask::query()
+            ->where('company_id', $user->company_id)
+            ->whereNull('completed_at')
+            ->count();
     }
 
     private function sharedCommentsUnread(Request $request): int

@@ -2,6 +2,7 @@
 import BrandLogo from '@/Components/BrandLogo.vue';
 import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 import { Link, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 defineProps({
@@ -24,10 +25,112 @@ const page = usePage();
 const branding = page.props.branding ?? {};
 
 const isDark = (variant) => variant === 'dark';
+
+const path = computed(() => (page.url || '/').split('?')[0]);
+
+function isActive(href) {
+    return path.value === href;
+}
+
+function navClass(href) {
+    return isActive(href)
+        ? 'bg-white text-[#2f6bff] shadow-sm'
+        : 'text-slate-600 hover:bg-white/80 hover:text-slate-900';
+}
 </script>
 
 <template>
     <header
+        v-if="variant === 'landing'"
+        class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md"
+    >
+        <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+            <Link href="/" class="order-1 min-w-0 shrink-0">
+                <BrandLogo
+                    :show-domain="false"
+                    :name="branding.name ?? 'ErlanPro'"
+                    :domain="branding.domain ?? 'crm.erlanpro.kg'"
+                    icon-class="h-9 w-9"
+                />
+            </Link>
+
+            <nav class="order-3 flex w-full justify-center lg:order-2 lg:w-auto lg:flex-1">
+                <div class="inline-flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full bg-[#f3f6fb] p-1">
+                    <a
+                        href="/#top"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold transition"
+                        :class="navClass('/')"
+                    >
+                        {{ t('welcome.nav.home') }}
+                    </a>
+                    <Link
+                        href="/pricing"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold transition"
+                        :class="navClass('/pricing')"
+                    >
+                        {{ t('welcome.nav.tariffs') }}
+                    </Link>
+                    <Link
+                        href="/legal#contacts"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:bg-white/80 hover:text-slate-900"
+                    >
+                        {{ t('welcome.nav.contacts') }}
+                    </Link>
+                    <Link
+                        href="/terms"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold transition"
+                        :class="navClass('/terms')"
+                    >
+                        {{ t('public.footer.terms') }}
+                    </Link>
+                    <Link
+                        href="/privacy"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold transition"
+                        :class="navClass('/privacy')"
+                    >
+                        {{ t('public.footer.privacy') }}
+                    </Link>
+                    <Link
+                        href="/legal"
+                        class="rounded-full px-3 py-1.5 text-[13px] font-semibold transition"
+                        :class="navClass('/legal')"
+                    >
+                        {{ t('public.footer.legal') }}
+                    </Link>
+                </div>
+            </nav>
+
+            <div class="order-2 ml-auto flex shrink-0 items-center gap-2 lg:order-3">
+                <LanguageSwitcher variant="pill" />
+                <Link
+                    v-if="canLogin && page.props.auth?.user"
+                    :href="route('dashboard')"
+                    class="inline-flex items-center gap-2 rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
+                >
+                    {{ t('public.header.goCrm') }}
+                </Link>
+                <Link
+                    v-else-if="canLogin"
+                    :href="route('login')"
+                    class="inline-flex items-center gap-2 rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
+                >
+                    {{ t('public.header.login') }}
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-white/20">
+                        <svg class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                            <path
+                                fill-rule="evenodd"
+                                d="M3 10a.75.75 0 0 1 .75-.75h10.69l-3.22-3.22a.75.75 0 1 1 1.06-1.06l4.5 4.5a.75.75 0 0 1 0 1.06l-4.5 4.5a.75.75 0 1 1-1.06-1.06l3.22-3.22H3.75A.75.75 0 0 1 3 10Z"
+                                clip-rule="evenodd"
+                            />
+                        </svg>
+                    </span>
+                </Link>
+            </div>
+        </div>
+    </header>
+
+    <header
+        v-else
         :class="
             isDark(variant)
                 ? 'flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between'

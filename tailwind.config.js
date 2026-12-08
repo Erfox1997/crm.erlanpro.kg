@@ -14,6 +14,8 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                landing: ['Manrope', ...defaultTheme.fontFamily.sans],
+                display: ['"Source Serif 4"', ...defaultTheme.fontFamily.serif],
             },
         },
     },

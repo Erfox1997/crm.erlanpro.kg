@@ -37,11 +37,14 @@ const supportBotUrl = computed(
 <template>
     <Head :title="t('terms.title')" />
 
-    <div class="min-h-screen bg-slate-50 text-slate-800">
-        <PublicSiteHeader />
+    <div class="min-h-screen bg-[#f3f7fd] font-landing text-[#0e1b33]">
+        <PublicSiteHeader variant="landing" />
 
         <main class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-            <div id="terms-document" class="bg-white">
+            <div
+                id="terms-document"
+                class="rounded-3xl bg-white px-6 py-8 shadow-[0_18px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 sm:px-10"
+            >
             <h1 class="text-2xl font-bold text-slate-900">
                 {{ t('terms.title') }}
             </h1>
@@ -52,13 +55,13 @@ const supportBotUrl = computed(
                 {{ t('terms.historyBefore') }}
                 <Link
                     href="/updates"
-                    class="text-indigo-600 hover:underline"
+                    class="text-[#2f6bff] hover:underline"
                     >{{ t('terms.historyUpdates') }}</Link
                 >
                 {{ t('terms.historyAnd') }}
                 <a
                     :href="newsGroupUrl"
-                    class="text-indigo-600 hover:underline"
+                    class="text-[#2f6bff] hover:underline"
                     target="_blank"
                     rel="noopener noreferrer"
                     >{{ t('terms.historyNews') }}</a
@@ -89,7 +92,7 @@ const supportBotUrl = computed(
                         подтверждаете, что ознакомились с Соглашением и
                         <Link
                             href="/privacy"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >Политикой конфиденциальности</Link
                         >, принимаете их условия и обладаете полномочиями
                         заключать Соглашение от имени себя или представляемой
@@ -99,7 +102,7 @@ const supportBotUrl = computed(
                         Реквизиты Оператора:
                         <Link
                             href="/legal"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >страница «Реквизиты ИП»</Link
                         >.
                     </p>
@@ -191,7 +194,7 @@ const supportBotUrl = computed(
                         (включая
                         <a
                             href="https://www.facebook.com/policies_center/"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             target="_blank"
                             rel="noopener noreferrer"
                             >политики Meta</a
@@ -311,7 +314,7 @@ const supportBotUrl = computed(
                             направляйте в Telegram
                             <a
                                 :href="supportBotUrl"
-                                class="text-indigo-600 hover:underline"
+                                class="text-[#2f6bff] hover:underline"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 >{{ supportBotHandle }}</a
@@ -480,7 +483,7 @@ const supportBotUrl = computed(
                         и/или направив запрос в Telegram
                         <a
                             :href="supportBotUrl"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             target="_blank"
                             rel="noopener noreferrer"
                             >{{ supportBotHandle }}</a
@@ -513,7 +516,7 @@ const supportBotUrl = computed(
                         Обработка персональных данных описана в
                         <Link
                             href="/privacy"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >Политике конфиденциальности</Link
                         >.
                     </p>
@@ -533,7 +536,7 @@ const supportBotUrl = computed(
                             на сайте — на странице
                             <Link
                                 href="/updates"
-                                class="text-indigo-600 hover:underline"
+                                class="text-[#2f6bff] hover:underline"
                                 >/updates</Link
                             >
                             («Обновления правил») и при необходимости в тексте
@@ -543,7 +546,7 @@ const supportBotUrl = computed(
                             в новостной группе Telegram
                             <a
                                 :href="newsGroupUrl"
-                                class="text-indigo-600 hover:underline"
+                                class="text-[#2f6bff] hover:underline"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 >«Новости ErlanPro»</a
@@ -575,7 +578,7 @@ const supportBotUrl = computed(
                         Оператору письменную претензию в Telegram
                         <a
                             :href="supportBotUrl"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             target="_blank"
                             rel="noopener noreferrer"
                             >{{ supportBotHandle }}</a
@@ -599,7 +602,7 @@ const supportBotUrl = computed(
                         По вопросам Соглашения и поддержке — Telegram:
                         <a
                             :href="supportBotUrl"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             target="_blank"
                             rel="noopener noreferrer"
                             >{{ supportBotHandle }}</a
@@ -607,7 +610,7 @@ const supportBotUrl = computed(
                         Новости и изменения правил — группа:
                         <a
                             :href="newsGroupUrl"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             target="_blank"
                             rel="noopener noreferrer"
                             >Новости ErlanPro</a
@@ -615,7 +618,7 @@ const supportBotUrl = computed(
                         Сайт:
                         <a
                             href="https://crm.erlanpro.kg"
-                            class="text-indigo-600 hover:underline"
+                            class="text-[#2f6bff] hover:underline"
                             >https://crm.erlanpro.kg</a
                         >
                     </p>
@@ -638,6 +641,6 @@ const supportBotUrl = computed(
             />
         </main>
 
-        <PublicSiteFooter />
+        <PublicSiteFooter variant="landing" />
     </div>
 </template>

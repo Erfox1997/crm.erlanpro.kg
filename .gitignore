@@ -20,6 +20,7 @@
 /public/storage
 /storage/*.key
 /storage/app/firebase-credentials.json
+/storage/app/mobile-app/
 /storage/pail
 /vendor
 _ide_helper.php

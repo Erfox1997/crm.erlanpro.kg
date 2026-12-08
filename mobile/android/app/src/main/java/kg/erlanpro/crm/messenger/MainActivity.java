@@ -1,8 +1,13 @@
 package kg.erlanpro.crm.messenger;
 
 import android.Manifest;
+import android.app.DownloadManager;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
@@ -17,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         // Don't draw WebView under status/nav bars — fixes back button + composer overlap
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         ensureMicrophonePermission();
+        enableApkDownloads();
     }
 
     private void ensureMicrophonePermission() {
@@ -28,5 +34,33 @@ public class MainActivity extends BridgeActivity {
                 MIC_PERMISSION_REQUEST
             );
         }
+    }
+
+    private void enableApkDownloads() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            return;
+        }
+
+        getBridge().getWebView().setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager == null || url == null) {
+                return;
+            }
+
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            String cookies = CookieManager.getInstance().getCookie(url);
+            if (cookies != null) {
+                request.addRequestHeader("Cookie", cookies);
+            }
+            request.addRequestHeader("User-Agent", userAgent);
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setTitle("ErlanPro Messenger");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(
+                Environment.DIRECTORY_DOWNLOADS,
+                URLUtil.guessFileName(url, contentDisposition, "application/vnd.android.package-archive")
+            );
+            manager.enqueue(request);
+        });
     }
 }

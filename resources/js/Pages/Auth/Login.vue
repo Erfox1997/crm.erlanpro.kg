@@ -36,7 +36,7 @@ const submit = () => {
         <Head :title="t('auth.login.title')" />
 
         <div class="mb-8">
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 class="text-2xl font-extrabold tracking-tight text-[#10203a]">
                 {{ t('auth.login.heading') }}
             </h1>
             <p class="mt-2 text-sm text-slate-600">
@@ -58,7 +58,7 @@ const submit = () => {
                 <TextInput
                     id="email"
                     type="email"
-                    class="mt-1 block w-full"
+                    class="mt-1 block w-full rounded-xl border-slate-200 bg-[#f7f9fc] px-3 py-2.5 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                     v-model="form.email"
                     required
                     autofocus
@@ -74,7 +74,7 @@ const submit = () => {
                 <TextInput
                     id="password"
                     type="password"
-                    class="mt-1 block w-full"
+                    class="mt-1 block w-full rounded-xl border-slate-200 bg-[#f7f9fc] px-3 py-2.5 focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                     v-model="form.password"
                     required
                     autocomplete="current-password"
@@ -95,7 +95,7 @@ const submit = () => {
             <div class="mt-8 flex flex-col gap-4">
                 <button
                     type="submit"
-                    class="inline-flex w-full items-center justify-center rounded-lg border border-transparent bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-25"
+                    class="inline-flex w-full items-center justify-center rounded-full bg-[#2f6bff] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_-12px_rgba(47,107,255,0.9)] transition hover:bg-[#2457d6] focus:outline-none focus:ring-2 focus:ring-[#2f6bff] focus:ring-offset-2 disabled:opacity-25"
                     :disabled="form.processing"
                 >
                     {{ t('auth.login.submit') }}
@@ -107,13 +107,13 @@ const submit = () => {
                     <Link
                         v-if="canResetPassword"
                         :href="route('password.request')"
-                        class="text-slate-600 underline decoration-slate-300 underline-offset-2 transition hover:text-indigo-600"
+                        class="font-medium text-slate-500 transition hover:text-[#2f6bff]"
                     >
                         {{ t('auth.login.forgot') }}
                     </Link>
                     <Link
                         :href="route('register')"
-                        class="text-slate-600 underline decoration-slate-300 underline-offset-2 transition hover:text-indigo-600 sm:ml-auto"
+                        class="font-medium text-slate-500 transition hover:text-[#2f6bff] sm:ml-auto"
                     >
                         {{ t('auth.login.create') }}
                     </Link>
@@ -124,7 +124,7 @@ const submit = () => {
         <p class="mt-8 text-center text-sm text-slate-500">
             <Link
                 href="/"
-                class="font-medium text-indigo-600 hover:text-indigo-500"
+                class="font-semibold text-[#2f6bff] hover:text-[#2457d6]"
             >
                 {{ t('common.backHome') }}
             </Link>

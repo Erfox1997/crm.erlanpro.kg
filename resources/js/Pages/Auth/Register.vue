@@ -29,7 +29,7 @@ const submit = () => {
         <Head :title="t('auth.register.title')" />
 
         <div class="mb-8">
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 class="text-2xl font-extrabold tracking-tight text-[#10203a]">
                 {{ t('auth.register.heading') }}
             </h1>
             <p class="mt-2 text-sm text-slate-600">
@@ -129,7 +129,7 @@ const submit = () => {
                         id="terms_accepted"
                         v-model="form.terms_accepted"
                         type="checkbox"
-                        class="mt-1 rounded border-slate-300 text-indigo-600 shadow-sm focus:ring-indigo-500"
+                        class="mt-1 rounded border-slate-300 text-[#2f6bff] shadow-sm focus:ring-[#2f6bff]"
                         required
                     />
                     <span class="text-sm leading-relaxed text-slate-600">
@@ -138,7 +138,7 @@ const submit = () => {
                             :href="route('terms')"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="font-medium text-indigo-600 underline decoration-indigo-200 underline-offset-2 hover:text-indigo-500"
+                            class="font-medium text-[#2f6bff] underline decoration-[#2f6bff]/30 underline-offset-2 hover:text-[#2457d6]"
                         >
                             {{ t('auth.register.terms') }}
                         </Link>
@@ -147,7 +147,7 @@ const submit = () => {
                             :href="route('privacy')"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="font-medium text-indigo-600 underline decoration-indigo-200 underline-offset-2 hover:text-indigo-500"
+                            class="font-medium text-[#2f6bff] underline decoration-[#2f6bff]/30 underline-offset-2 hover:text-[#2457d6]"
                         >
                             {{ t('auth.register.privacy') }}
                         </Link>
@@ -160,7 +160,7 @@ const submit = () => {
             <div class="mt-8 flex flex-col gap-4">
                 <button
                     type="submit"
-                    class="inline-flex w-full items-center justify-center rounded-lg border border-transparent bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-25"
+                    class="inline-flex w-full items-center justify-center rounded-full bg-[#2f6bff] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_-12px_rgba(47,107,255,0.9)] transition hover:bg-[#2457d6] focus:outline-none focus:ring-2 focus:ring-[#2f6bff] focus:ring-offset-2 disabled:opacity-25"
                     :disabled="form.processing || !form.terms_accepted"
                 >
                     {{ t('auth.register.submit') }}
@@ -170,7 +170,7 @@ const submit = () => {
                     {{ t('auth.register.hasAccount') }}
                     <Link
                         :href="route('login')"
-                        class="font-semibold text-indigo-600 hover:text-indigo-500"
+                        class="font-semibold text-[#2f6bff] hover:text-[#2457d6]"
                     >
                         {{ t('auth.register.login') }}
                     </Link>
@@ -181,7 +181,7 @@ const submit = () => {
         <p class="mt-8 text-center text-sm text-slate-500">
             <Link
                 href="/"
-                class="font-medium text-indigo-600 hover:text-indigo-500"
+                class="font-medium text-[#2f6bff] hover:text-[#2457d6]"
             >
                 {{ t('common.backHome') }}
             </Link>

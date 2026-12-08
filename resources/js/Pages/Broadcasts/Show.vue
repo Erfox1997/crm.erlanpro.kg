@@ -135,11 +135,11 @@ function cancelCampaign() {
     <Head :title="`${pageTitle || t('broadcasts.title')} #${campaign.id}`" />
 
     <AuthenticatedLayout>
-        <div class="bg-slate-100 py-8 sm:py-10">
-            <div class="mx-auto max-w-5xl px-4 sm:px-6">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-5xl">
                 <div
                     v-if="page.props.flash?.success"
-                    class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+                    class="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
                 >
                     {{ page.props.flash.success }}
                 </div>
@@ -147,17 +147,17 @@ function cancelCampaign() {
                 <div class="mb-4">
                     <Link
                         :href="route('broadcasts.index')"
-                        class="text-sm font-medium text-teal-700 hover:text-teal-800"
+                        class="text-sm font-semibold text-[#2f6bff] hover:text-[#2457d6]"
                     >
                         {{ t('broadcasts.back') }}
                     </Link>
                 </div>
 
-                <div class="rounded-xl bg-white p-5 shadow-lg sm:p-6">
+                <div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-900/5 sm:p-6">
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <h1 class="text-xl font-semibold text-slate-900">
+                                <h1 class="text-[26px] font-bold tracking-tight text-slate-900">
                                     {{ campaign.name || t('broadcasts.defaultName', { id: campaign.id }) }}
                                 </h1>
                                 <span
@@ -194,24 +194,24 @@ function cancelCampaign() {
                         </DangerButton>
                     </div>
 
-                    <div class="mt-5 rounded-lg border border-slate-100 bg-slate-50 px-4 py-3 text-sm text-slate-700 whitespace-pre-wrap">
+                    <div class="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-700 whitespace-pre-wrap">
                         {{ campaign.body }}
                     </div>
 
                     <div class="mt-5 grid gap-3 sm:grid-cols-4">
-                        <div class="rounded-lg border border-slate-100 px-3 py-3">
+                        <div class="rounded-2xl bg-slate-50 px-3 py-3">
                             <p class="text-xs text-slate-400">{{ t('common.total') }}</p>
                             <p class="mt-1 text-lg font-semibold text-slate-900">{{ campaign.total_recipients }}</p>
                         </div>
-                        <div class="rounded-lg border border-slate-100 px-3 py-3">
+                        <div class="rounded-2xl bg-slate-50 px-3 py-3">
                             <p class="text-xs text-slate-400">{{ t('broadcasts.sentCol') }}</p>
                             <p class="mt-1 text-lg font-semibold text-emerald-700">{{ campaign.sent_count }}</p>
                         </div>
-                        <div class="rounded-lg border border-slate-100 px-3 py-3">
+                        <div class="rounded-2xl bg-slate-50 px-3 py-3">
                             <p class="text-xs text-slate-400">{{ t('broadcasts.errors') }}</p>
                             <p class="mt-1 text-lg font-semibold text-rose-700">{{ campaign.failed_count }}</p>
                         </div>
-                        <div class="rounded-lg border border-slate-100 px-3 py-3">
+                        <div class="rounded-2xl bg-slate-50 px-3 py-3">
                             <p class="text-xs text-slate-400">{{ t('broadcasts.skippedCol') }}</p>
                             <p class="mt-1 text-lg font-semibold text-slate-600">{{ campaign.skipped_count }}</p>
                         </div>
@@ -224,7 +224,7 @@ function cancelCampaign() {
                         </div>
                         <div class="h-2 overflow-hidden rounded-full bg-slate-100">
                             <div
-                                class="h-full rounded-full bg-teal-500 transition-all"
+                                class="h-full rounded-full bg-[#2f6bff] transition-all"
                                 :style="{ width: `${progressPercent}%` }"
                             />
                         </div>
@@ -256,15 +256,11 @@ function cancelCampaign() {
                         {{ campaign.error_message }}
                     </p>
 
-                    <p v-if="isActive" class="mt-4 text-xs text-slate-400">
-                        {{ t('broadcasts.autoRefreshDots') }}
-                    </p>
                 </div>
 
-                <div class="mt-6 overflow-hidden rounded-xl bg-white shadow-lg">
+                <div class="mt-4 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
                     <div class="border-b border-slate-100 px-5 py-3 sm:px-6">
-                        <h2 class="text-sm font-semibold text-slate-800">{{ t('broadcasts.recipients') }}</h2>
-                        <p class="text-xs text-slate-400">{{ t('broadcasts.first500') }}</p>
+                        <h2 class="text-sm font-semibold text-slate-900">{{ t('broadcasts.recipients') }}</h2>
                     </div>
 
                     <div class="overflow-x-auto">

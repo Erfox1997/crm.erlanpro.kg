@@ -162,6 +162,8 @@ class MessengerController extends Controller
                 (int) $selectedId,
                 $messengerField,
                 $wappiIntegration,
+                null,
+                false,
             );
 
             if ($detail !== null) {
@@ -233,6 +235,29 @@ class MessengerController extends Controller
             abort(403);
         }
 
+        $perPage = min(200, max(40, (int) $request->integer('per_page', 100)));
+        $total = $conversation->messages()->count();
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min($lastPage, max(1, (int) $request->integer('page', 1)));
+
+        $messages = $conversation->messages()
+            ->orderBy('sent_at')
+            ->orderBy('id')
+            ->forPage($page, $perPage)
+            ->get()
+            ->map(fn (MessengerMessage $m) => $this->serializeMessage($m, $conversation->channel))
+            ->values()
+            ->all();
+
+        if ($page > 1) {
+            return response()->json([
+                'messages' => $messages,
+                'messages_page' => $page,
+                'messages_last_page' => $lastPage,
+                'messages_total' => $total,
+            ]);
+        }
+
         $messengerField = $this->clientFields->messengerFieldDefinition($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
 
@@ -243,6 +268,7 @@ class MessengerController extends Controller
             $messengerField,
             $wappiIntegration,
             $conversation,
+            false,
         );
 
         if ($detail === null) {
@@ -251,7 +277,10 @@ class MessengerController extends Controller
 
         return response()->json([
             'conversation' => $detail['conversation'],
-            'messages' => $detail['messages'],
+            'messages' => $messages,
+            'messages_page' => $page,
+            'messages_last_page' => $lastPage,
+            'messages_total' => $total,
             'linkedClient' => $detail['linkedClient'],
             'funnelDeal' => $detail['funnelDeal'],
             'unread_count' => $this->unread->totalUnreadForCompany($companyId, $user),
@@ -947,6 +976,7 @@ class MessengerController extends Controller
         mixed $messengerField,
         ?CompanyIntegration $wappiIntegration,
         ?MessengerConversation $conversation = null,
+        bool $includeMessages = true,
     ): ?array {
         $conversation ??= MessengerConversation::query()
             ->where('company_id', $companyId)
@@ -1001,13 +1031,16 @@ class MessengerController extends Controller
             ];
         }
 
-        $messages = $conversation->messages()
-            ->orderBy('sent_at')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (MessengerMessage $m) => $this->serializeMessage($m, $conversation->channel))
-            ->values()
-            ->all();
+        $messages = [];
+        if ($includeMessages) {
+            $messages = $conversation->messages()
+                ->orderBy('sent_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (MessengerMessage $m) => $this->serializeMessage($m, $conversation->channel))
+                ->values()
+                ->all();
+        }
 
         return [
             'conversation' => $selectedConversation,

@@ -25,26 +25,29 @@ const { t } = useI18n();
 <template>
     <Head :title="t('updates.title')" />
 
-    <div class="min-h-screen bg-slate-50 text-slate-800">
-        <PublicSiteHeader />
+    <div class="min-h-screen bg-[#f3f7fd] font-landing text-[#0e1b33]">
+        <PublicSiteHeader variant="landing" />
 
         <main class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+            <div
+                class="rounded-3xl bg-white px-6 py-8 shadow-[0_18px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 sm:px-10"
+            >
             <h1 class="text-2xl font-bold text-slate-900">
                 {{ t('updates.title') }}
             </h1>
             <p class="mt-2 text-sm text-slate-500">
                 {{ t('updates.subtitleBefore') }}
-                <Link href="/terms" class="text-indigo-600 hover:underline">{{
+                <Link href="/terms" class="text-[#2f6bff] hover:underline">{{
                     t('terms.title')
                 }}</Link>
                 {{ t('updates.subtitleAnd') }}
-                <Link href="/privacy" class="text-indigo-600 hover:underline">{{
+                <Link href="/privacy" class="text-[#2f6bff] hover:underline">{{
                     t('privacy.title')
                 }}</Link
                 >. {{ t('updates.subtitleTelegram') }}
                 <a
                     :href="newsGroupUrl"
-                    class="text-indigo-600 hover:underline"
+                    class="text-[#2f6bff] hover:underline"
                     target="_blank"
                     rel="noopener noreferrer"
                     >{{ t('updates.newsGroup') }}</a
@@ -52,7 +55,7 @@ const { t } = useI18n();
                 {{ t('updates.subtitleProof') }}
                 <a
                     :href="newsGroupUrl"
-                    class="text-indigo-600 hover:underline"
+                    class="text-[#2f6bff] hover:underline"
                     target="_blank"
                     rel="noopener noreferrer"
                     >{{ t('updates.joinLink') }}</a
@@ -83,7 +86,7 @@ const { t } = useI18n();
                     <h2 class="mt-1 text-lg font-semibold text-slate-900">
                         <Link
                             :href="`/updates/${item.id}`"
-                            class="hover:text-indigo-600"
+                            class="hover:text-[#2f6bff]"
                         >
                             {{ item.title }}
                         </Link>
@@ -95,8 +98,9 @@ const { t } = useI18n();
                     </p>
                 </article>
             </div>
+            </div>
         </main>
 
-        <PublicSiteFooter />
+        <PublicSiteFooter variant="landing" />
     </div>
 </template>

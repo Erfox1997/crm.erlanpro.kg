@@ -25,12 +25,15 @@ const { t } = useI18n();
 <template>
     <Head :title="update.title" />
 
-    <div class="min-h-screen bg-slate-50 text-slate-800">
-        <PublicSiteHeader />
+    <div class="min-h-screen bg-[#f3f7fd] font-landing text-[#0e1b33]">
+        <PublicSiteHeader variant="landing" />
 
         <main class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+            <div
+                class="rounded-3xl bg-white px-6 py-8 shadow-[0_18px_40px_-28px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 sm:px-10"
+            >
             <p class="text-sm text-slate-500">
-                <Link href="/updates" class="text-indigo-600 hover:underline">{{
+                <Link href="/updates" class="text-[#2f6bff] hover:underline">{{
                     t('updates.back')
                 }}</Link>
             </p>
@@ -56,24 +59,25 @@ const { t } = useI18n();
 
             <p class="mt-10 text-sm text-slate-500">
                 {{ t('updates.fullDocuments') }}
-                <Link href="/terms" class="text-indigo-600 hover:underline">{{
+                <Link href="/terms" class="text-[#2f6bff] hover:underline">{{
                     t('public.footer.terms')
                 }}</Link>
                 ·
-                <Link href="/privacy" class="text-indigo-600 hover:underline">{{
+                <Link href="/privacy" class="text-[#2f6bff] hover:underline">{{
                     t('public.footer.privacy')
                 }}</Link>
                 ·
                 <a
                     :href="newsGroupUrl"
-                    class="text-indigo-600 hover:underline"
+                    class="text-[#2f6bff] hover:underline"
                     target="_blank"
                     rel="noopener noreferrer"
                     >{{ t('updates.newsGroupLink') }}</a
                 >
             </p>
+            </div>
         </main>
 
-        <PublicSiteFooter />
+        <PublicSiteFooter variant="landing" />
     </div>
 </template>

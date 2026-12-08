@@ -419,7 +419,7 @@ function onDropStage(e, stageId) {
                                 class="flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition"
                                 :class="
                                     selectedPipelineId === p.id
-                                        ? 'bg-indigo-600 text-white shadow-sm'
+                                        ? 'bg-[#2f6bff] text-white shadow-sm'
                                         : 'text-slate-700 hover:bg-slate-100'
                                 "
                                 @click="openBoard(p.id)"
@@ -516,10 +516,7 @@ function onDropStage(e, stageId) {
                         v-if="pipeline && reorderMode"
                         class="flex flex-col gap-3 rounded-lg bg-indigo-50 px-4 py-3 ring-1 ring-indigo-200 sm:flex-row sm:items-center sm:justify-between"
                     >
-                        <p class="text-sm text-indigo-900">
-                            {{ t('funnels.reorderHintFull') }}
-                        </p>
-                        <div class="flex shrink-0 gap-2">
+                        <div class="flex shrink-0 gap-2 sm:ml-auto">
                             <SecondaryButton
                                 type="button"
                                 @click="cancelReorder"
@@ -1038,9 +1035,6 @@ function onDropStage(e, stageId) {
                 <h2 class="text-lg font-semibold text-gray-900">
                     {{ t('funnels.newStages') }}
                 </h2>
-                <p v-if="pipeline" class="mt-1 text-sm text-gray-600">
-                    {{ t('funnels.newStagesHint', { name: pipeline.name }) }}
-                </p>
                 <form
                     class="mt-6 space-y-4"
                     @submit.prevent="submitStage"
@@ -1220,9 +1214,6 @@ function onDropStage(e, stageId) {
                     <h3 class="text-sm font-semibold text-gray-900">
                         {{ t('funnels.linkTitle') }}
                     </h3>
-                    <p class="mt-1 text-xs text-gray-500">
-                        {{ t('funnels.linkHintFull') }}
-                    </p>
 
                     <div
                         v-if="editingStage?.tunnel"

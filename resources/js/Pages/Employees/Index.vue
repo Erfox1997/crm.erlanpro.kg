@@ -45,17 +45,6 @@ const props = defineProps({
 
 const title = computed(() => props.pageTitle || t('employees.title'));
 
-const limitLabel = computed(() => {
-    if (props.limits.max_employees == null) {
-        return t('employees.countUnlimited', { n: props.limits.employees_used });
-    }
-
-    return t('employees.countLimited', {
-        used: props.limits.employees_used,
-        max: props.limits.max_employees,
-    });
-});
-
 const showCreateModal = ref(false);
 const showEditModal = ref(false);
 const selectedEmployee = ref(null);
@@ -197,8 +186,8 @@ function onImportChange(event) {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <div class="bg-slate-100 py-8 sm:py-10">
-            <div class="mx-auto max-w-5xl px-4 sm:px-6">
+        <div class="px-4 py-5 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-5xl">
                 <div
                     v-if="$page.props.flash?.success"
                     class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
@@ -206,20 +195,7 @@ function onImportChange(event) {
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
-                        <h1 class="text-xl font-semibold text-slate-900">{{ t('employees.title') }}</h1>
-                        <p class="mt-1 text-sm text-slate-500">
-                            {{ t('employees.subtitle') }}
-                        </p>
-                        <p class="mt-1 text-sm font-medium text-slate-700">
-                            {{ t('employees.byTariff', { label: limitLabel }) }}
-                        </p>
-                        <p v-if="managerBotUsername" class="mt-1 text-sm text-slate-500">
-                            {{ t('employees.telegramMiniAppHint', { bot: managerBotUsername }) }}
-                        </p>
-                    </div>
-                </div>
+                <h1 class="mb-5 text-[26px] font-bold tracking-tight text-slate-900">{{ t('employees.title') }}</h1>
 
                 <div
                     v-if="!limits.can_add"
@@ -236,14 +212,14 @@ function onImportChange(event) {
                     <a :href="route('positions.index')" class="font-medium underline">{{ t('employees.needPositionsLink') }}</a>.
                 </div>
 
-                <div class="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                <div class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
                     <div class="border-b border-slate-100 px-4 py-4 sm:px-5">
                         <div class="mb-3 flex flex-wrap gap-2">
                             <button
                                 type="button"
                                 class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
                                 :class="filter === 'active'
-                                    ? 'bg-slate-800 text-white'
+                                    ? 'bg-[#2f6bff] text-white'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
                                 @click="setFilter('active')"
                             >
@@ -253,7 +229,7 @@ function onImportChange(event) {
                                 type="button"
                                 class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
                                 :class="filter === 'dismissed'
-                                    ? 'bg-slate-800 text-white'
+                                    ? 'bg-[#2f6bff] text-white'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
                                 @click="setFilter('dismissed')"
                             >
@@ -263,7 +239,7 @@ function onImportChange(event) {
                                 type="button"
                                 class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
                                 :class="filter === 'all'
-                                    ? 'bg-slate-800 text-white'
+                                    ? 'bg-[#2f6bff] text-white'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
                                 @click="setFilter('all')"
                             >
@@ -320,7 +296,7 @@ function onImportChange(event) {
                                 >
                                 <button
                                     type="button"
-                                    class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
+                                    class="inline-flex items-center gap-1.5 rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6] disabled:opacity-50"
                                     :disabled="positions.length === 0 || !limits.can_add"
                                     @click="openCreateModal"
                                 >
@@ -333,9 +309,6 @@ function onImportChange(event) {
                         </div>
 
                         <InputError class="mt-2" :message="importForm.errors.file" />
-                        <p class="mt-2 text-xs text-slate-400">
-                            {{ t('employees.excelHint') }}
-                        </p>
                     </div>
 
                     <div v-if="filteredEmployees.length === 0" class="px-6 py-16 text-center text-sm text-slate-400">
@@ -440,9 +413,6 @@ function onImportChange(event) {
         <Modal :show="showCreateModal" max-width="lg" @close="showCreateModal = false">
             <form class="p-6" @submit.prevent="submitCreate">
                 <h3 class="text-lg font-semibold text-slate-900">{{ t('employees.newEmployee') }}</h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ t('employees.newHint') }}
-                </p>
                 <InputError class="mt-3" :message="createForm.errors.employee" />
 
                 <div class="mt-5 space-y-4">
@@ -522,9 +492,6 @@ function onImportChange(event) {
                             class="mt-1 block w-full"
                             placeholder="ivan_manager"
                         />
-                        <p class="mt-1 text-xs text-slate-500">
-                            {{ t('employees.telegramFieldHint') }}
-                        </p>
                         <InputError class="mt-2" :message="createForm.errors.telegram_username" />
                     </div>
                 </div>

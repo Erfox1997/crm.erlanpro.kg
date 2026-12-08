@@ -63,6 +63,34 @@ class ShopReceiptService
     }
 
     /**
+     * Text receipt for a sale entered without a shop catalog.
+     *
+     * @param  list<array{name?: string, amount?: float|int}>  $items
+     */
+    public function formatManualSaleText(array $items, float $totalAmount, float $cash, float $card): string
+    {
+        $lines = ['Продажа'];
+
+        foreach ($items as $item) {
+            $name = trim((string) ($item['name'] ?? ''));
+            $lines[] = '• '.$name.' — '.$this->moneySom((float) ($item['amount'] ?? 0));
+        }
+
+        $lines[] = 'Итого: '.$this->moneySom($totalAmount);
+        $lines[] = 'Наличные: '.$this->moneySom($cash);
+        $lines[] = 'Безнал: '.$this->moneySom($card);
+
+        return implode("\n", $lines);
+    }
+
+    protected function moneySom(float $amount): string
+    {
+        $decimals = abs($amount - round($amount)) < 0.001 ? 0 : 2;
+
+        return number_format($amount, $decimals, '.', ' ').' сом';
+    }
+
+    /**
      * Full text receipt (used as image caption fallback / history).
      *
      * @param  array<string, mixed>  $salePayload

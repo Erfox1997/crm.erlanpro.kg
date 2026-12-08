@@ -1,6 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import ChannelIcon from '@/Components/Messenger/ChannelIcon.vue';
+import ManualSaleModal from '@/Components/Messenger/ManualSaleModal.vue';
 import SellFromChatModal from '@/Components/Messenger/SellFromChatModal.vue';
 import VoiceMessagePlayer from '@/Components/Messenger/VoiceMessagePlayer.vue';
 import InputError from '@/Components/InputError.vue';
@@ -15,6 +16,7 @@ import {
     saveCachedMessages,
     warmMessageCache,
 } from '@/utils/messengerMessageStore';
+import { readableError } from '@/utils/clientError';
 import { syncAppBadge } from '@/utils/syncAppBadge';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -165,6 +167,21 @@ const localMessages = ref((props.messages || []).map((message) => ({
     stable_key: message.stable_key || message.client_id || message.id,
 })));
 const messagesLoading = ref(false);
+const messageLoadVisible = ref(false);
+const messageLoadProgress = ref(0);
+let messageLoadVisibleTimer = null;
+
+function beginMessageLoad() {
+    messagesLoading.value = true;
+    messageLoadVisible.value = false;
+    messageLoadProgress.value = 4;
+    window.clearTimeout(messageLoadVisibleTimer);
+    messageLoadVisibleTimer = window.setTimeout(() => {
+        if (messagesLoading.value) {
+            messageLoadVisible.value = true;
+        }
+    }, 180);
+}
 /** @type {Map<number, any[]>} */
 const messageCache = new Map();
 if (selectedConversation.value?.id && localMessages.value.length > 0) {
@@ -865,6 +882,9 @@ watch(
         }
 
         const serverMessages = cloneList(messages || []);
+        if (serverMessages.length === 0 && localMessages.value.length > 0) {
+            return;
+        }
         const conversationChanged = propId !== watchedConversationId;
         watchedConversationId = propId;
 
@@ -1007,6 +1027,10 @@ onMounted(() => {
 
     if (companyId.value) {
         void warmMessageCache(companyId.value, localConversations.value, messageCache);
+    }
+
+    if (selectedConversation.value?.id && localMessages.value.length === 0) {
+        loadConversationDetail(selectedConversation.value.id);
     }
 
     if (isMiniApp.value) {
@@ -1360,13 +1384,14 @@ async function loadConversationDetail(id) {
     }
     conversationAbort = new AbortController();
 
-    const hasCache = messageCache.has(id);
-    messagesLoading.value = !hasCache;
+    beginMessageLoad();
 
     try {
+        const perPage = 100;
         const { data } = await window.axios.get(route('messenger.conversations.show', id), {
             headers: jsonRequestHeaders,
             signal: conversationAbort.signal,
+            params: { page: 1, per_page: perPage },
         });
 
         if (token !== conversationLoadToken || selectedConversation.value?.id !== id) {
@@ -1379,7 +1404,31 @@ async function loadConversationDetail(id) {
         linkedClient.value = data?.linkedClient ? { ...data.linkedClient } : null;
         funnelDeal.value = data?.funnelDeal ? { ...data.funnelDeal } : null;
 
-        const incoming = (data?.messages || []).map((message) => withStableIdentity(message, message.id));
+        const lastPage = Math.max(1, Number(data?.messages_last_page) || 1);
+        let incoming = (data?.messages || []).map((message) => withStableIdentity(message, message.id));
+        if (lastPage > 1) {
+            messageLoadVisible.value = true;
+        }
+        messageLoadProgress.value = Math.round((1 / lastPage) * 100);
+
+        for (let page = 2; page <= lastPage; page += 1) {
+            const next = await window.axios.get(route('messenger.conversations.show', id), {
+                headers: jsonRequestHeaders,
+                signal: conversationAbort.signal,
+                params: { page, per_page: perPage },
+            });
+
+            if (token !== conversationLoadToken || selectedConversation.value?.id !== id) {
+                return;
+            }
+
+            incoming = incoming.concat(
+                (next.data?.messages || []).map((message) => withStableIdentity(message, message.id)),
+            );
+            messageLoadProgress.value = Math.round((page / lastPage) * 100);
+        }
+
+        messageLoadProgress.value = 100;
         const hasPending = localMessages.value.some((message) => isOptimisticMessage(message));
 
         if (hasPending) {
@@ -1406,7 +1455,7 @@ async function loadConversationDetail(id) {
         }
         if (token === conversationLoadToken) {
             showChatToast(
-                error?.response?.data?.message || t('messenger.err.message'),
+                error?.response?.data?.message || t('common.unexpected'),
                 'error',
                 2200,
             );
@@ -1820,6 +1869,21 @@ async function onSaleFinished({ clientId, ok, message, warning }) {
             }
             : item
     ));
+    setSendError(message || t('messenger.err.saleCreate'));
+}
+
+async function onManualSaleFinished({ ok, message, warning }) {
+    if (ok) {
+        sendError.value = '';
+        if (warning) {
+            showChatToast(warning, 'success');
+        }
+        await pollUpdates();
+        shouldStickToBottom = true;
+        scrollToBottom();
+        return;
+    }
+
     setSendError(message || t('messenger.err.saleCreate'));
 }
 
@@ -2648,11 +2712,7 @@ async function startRecording() {
             showChatToast(t('messenger.err.mic'), 'error', 2800);
             return;
         }
-        showChatToast(
-            error?.message ? `${t('messenger.err.mic')} (${error.message})` : t('messenger.err.mic'),
-            'error',
-            3200,
-        );
+        showChatToast(t('messenger.err.mic'), 'error', 3200);
     }
 }
 
@@ -2772,19 +2832,13 @@ async function sendVoiceMessage() {
                     : message
             ));
             setSendError(
-                error?.response?.data?.message
-                || error?.response?.data?.errors?.audio?.[0]
+                error?.response?.data?.errors?.audio?.[0]
                 || error?.response?.data?.errors?.body?.[0]
-                || error?.message
-                || t('messenger.err.voiceSend'),
+                || readableError(error, t('messenger.err.voiceSend')),
             );
         }
     } catch (error) {
-        showChatToast(
-            error?.message || t('messenger.err.voiceSend'),
-            'error',
-            2800,
-        );
+        showChatToast(readableError(error, t('messenger.err.voiceSend')), 'error', 2800);
     }
 }
 
@@ -3596,10 +3650,9 @@ function scrollToBottom(smooth = false) {
                         </button>
 
                         <button
-                            v-if="shopConnected"
                             type="button"
                             class="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-amber-600 sm:px-3 sm:text-xs"
-:title="t('messenger.sell.btn')"
+                            :title="t('messenger.sell.btn')"
                             @click="sellModalOpen = true"
                         >
                             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -3665,7 +3718,34 @@ function scrollToBottom(smooth = false) {
                         @scroll="onMessagesScroll"
                     >
                         <div
-                            v-if="localMessages.length === 0"
+                            v-if="messageLoadVisible"
+                            class="z-10 flex justify-center"
+                            :class="localMessages.length === 0 ? 'min-h-[16rem] items-center' : 'sticky top-2 mb-3'"
+                        >
+                            <div class="flex items-center gap-3 rounded-full bg-white/95 px-3 py-2 shadow-sm ring-1 ring-slate-900/5">
+                                <svg class="h-10 w-10 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+                                    <circle cx="18" cy="18" r="14" fill="none" stroke="#e2e8f0" stroke-width="3.5" />
+                                    <circle
+                                        cx="18"
+                                        cy="18"
+                                        r="14"
+                                        fill="none"
+                                        stroke="#0195FE"
+                                        stroke-width="3.5"
+                                        stroke-linecap="round"
+                                        :stroke-dasharray="87.96"
+                                        :stroke-dashoffset="87.96 * (1 - messageLoadProgress / 100)"
+                                        class="transition-[stroke-dashoffset] duration-300 ease-out"
+                                    />
+                                </svg>
+                                <span class="pr-1 text-sm font-semibold text-slate-800">
+                                    {{ t('messenger.loadedPercent', { n: messageLoadProgress }) }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="localMessages.length === 0 && !messageLoadVisible"
                             class="py-12 text-center text-sm text-[#667781]"
                         >
                             {{ messagesLoading ? t('messenger.loadingMessages') : t('messenger.noMessages') }}
@@ -4195,9 +4275,6 @@ function scrollToBottom(smooth = false) {
                 <h3 class="text-lg font-semibold text-slate-900">
                     {{ t('messenger.taskModal.title') }}
                 </h3>
-                <p class="mt-1 text-sm text-slate-600">
-                    {{ t('messenger.taskModal.hint') }}
-                </p>
 
                 <div class="mt-5 space-y-4">
                     <div>
@@ -4245,9 +4322,6 @@ function scrollToBottom(smooth = false) {
                 <h3 class="text-lg font-semibold text-slate-900">
                     {{ t('messenger.qrModal.title') }}
                 </h3>
-                <p class="mt-1 text-sm text-slate-600">
-{{ t('messenger.qrModal.hint') }}
-                </p>
 
                 <div
                     v-if="saveQuickReplyPreview"
@@ -4302,9 +4376,6 @@ function scrollToBottom(smooth = false) {
                 <h3 class="text-lg font-semibold text-slate-900">
                     {{ t('messenger.filterTitle') }}
                 </h3>
-                <p class="mt-1 text-sm text-slate-600">
-                    {{ t('messenger.filterHint') }}
-                </p>
 
                 <div class="mt-5 space-y-4">
                     <div>
@@ -4457,10 +4528,6 @@ function scrollToBottom(smooth = false) {
                             </div>
                         </div>
 
-                        <p class="text-[13px] leading-relaxed text-[#667781]">
-                            {{ t('messenger.clientFormHint') }}
-                        </p>
-
                         <div class="space-y-3.5">
                             <div
                                 v-for="definition in clientFieldDefinitions"
@@ -4543,6 +4610,14 @@ function scrollToBottom(smooth = false) {
                 </div>
             </div>
         </Modal>
+
+        <ManualSaleModal
+            v-if="selectedConversation && !shopConnected"
+            :show="sellModalOpen"
+            :submit-url="route('shop-sales.store-manual', selectedConversation.id)"
+            @close="sellModalOpen = false"
+            @finished="onManualSaleFinished"
+        />
 
         <SellFromChatModal
             v-if="selectedConversation && shopConnected"
