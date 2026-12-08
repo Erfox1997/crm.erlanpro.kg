@@ -16,6 +16,7 @@ const audioEl = ref(null);
 const playing = ref(false);
 const currentTime = ref(0);
 const duration = ref(0);
+let pressedAt = 0;
 
 const waveformHeights = [4, 7, 10, 6, 12, 8, 14, 5, 11, 7, 9, 6, 13, 8, 10, 5, 12, 7, 9, 6, 11, 8, 5];
 
@@ -29,6 +30,15 @@ function formatTime(value) {
     const seconds = total % 60;
 
     return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function onPlayClick(event) {
+    event.stopPropagation();
+    if (Date.now() - pressedAt > 450) {
+        return;
+    }
+
+    togglePlayback();
 }
 
 function togglePlayback() {
@@ -88,12 +98,18 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="flex w-[min(100%,13.5rem)] items-center gap-2 sm:w-[min(100%,15rem)]">
+    <div
+        data-voice-player
+        class="flex w-[min(100%,16rem)] items-center gap-2.5 sm:w-[min(100%,18rem)]"
+        @click.stop
+    >
         <button
             type="button"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition active:scale-95"
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition active:scale-95"
             :class="outbound ? 'bg-[#00a884]' : 'bg-[#8696a0]'"
-            @click="togglePlayback"
+            :aria-label="playing ? 'Pause' : 'Play'"
+            @pointerdown="pressedAt = Date.now()"
+            @click="onPlayClick"
         >
             <svg
                 v-if="!playing"
@@ -114,7 +130,7 @@ onUnmounted(() => {
         </button>
 
         <div class="min-w-0 flex-1">
-            <div class="flex h-4 items-end gap-px">
+            <div class="flex h-6 items-end gap-px">
                 <span
                     v-for="(height, index) in waveformHeights"
                     :key="index"
@@ -125,7 +141,7 @@ onUnmounted(() => {
                     :style="{ height: `${height}px` }"
                 />
             </div>
-            <p class="mt-0.5 text-[10px] leading-none text-[#667781]">
+            <p class="mt-1 text-[12px] leading-none text-[#667781]">
                 {{ formatTime(playing || currentTime > 0 ? currentTime : duration) }}
             </p>
         </div>

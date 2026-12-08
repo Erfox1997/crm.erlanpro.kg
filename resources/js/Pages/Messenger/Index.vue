@@ -1697,6 +1697,51 @@ function messagePreviewShort(message, max = 80) {
     return `${text.slice(0, max - 1)}…`;
 }
 
+function isVoiceOnlyMessage(message) {
+    const body = (message?.body || '').trim();
+    if (body) {
+        return false;
+    }
+
+    const attachments = Array.isArray(message?.attachments) ? message.attachments : [];
+
+    return attachments.some((item) => item.type === 'audio');
+}
+
+let messagePressTimer = null;
+let messagePressOpened = false;
+
+function onMessagePointerDown(message, event) {
+    if (event.button != null && event.button !== 0) {
+        return;
+    }
+
+    messagePressOpened = false;
+    window.clearTimeout(messagePressTimer);
+    const target = event.currentTarget;
+    messagePressTimer = window.setTimeout(() => {
+        messagePressOpened = true;
+        openMessageMenu(message, { currentTarget: target });
+    }, 520);
+}
+
+function clearMessagePress() {
+    window.clearTimeout(messagePressTimer);
+}
+
+function onMessageClick(message, event) {
+    if (messagePressOpened) {
+        messagePressOpened = false;
+        return;
+    }
+
+    if (event.target?.closest?.('[data-voice-player]') || isVoiceOnlyMessage(message)) {
+        return;
+    }
+
+    openMessageMenu(message, event);
+}
+
 function openMessageMenu(message, event) {
     if (!message || String(message.id).startsWith('tmp-') || message.status === 'pending') {
         messageMenuId.value = null;
@@ -3488,7 +3533,7 @@ function scrollToBottom(smooth = false) {
                             <div class="min-w-0 flex-1 border-b border-[#f0f2f5] pb-3">
                                 <div class="flex items-start justify-between gap-2">
                                     <p
-                                        class="truncate text-[17px] leading-snug"
+                                        class="truncate text-[18px] leading-snug"
                                         :class="conversation.unread_count > 0 ? 'font-semibold text-[#111b21]' : 'text-[#111b21]'"
                                     >
                                         {{ participantLabel(conversation) }}
@@ -3625,7 +3670,7 @@ function scrollToBottom(smooth = false) {
                             :title="linkedClient ? t('messenger.clientData') : t('messenger.saveContact')"
                             @click="openClientModal"
                         >
-                            <p class="truncate text-[16px] font-medium leading-snug text-[#111b21] sm:text-[17px]">
+                            <p class="truncate text-[18px] font-medium leading-snug text-[#111b21]">
                                 {{ participantLabel(selectedConversation) }}
                             </p>
                             <p
@@ -3784,7 +3829,7 @@ function scrollToBottom(smooth = false) {
                                 :class="item.message.direction === 'outbound' ? 'justify-end' : 'justify-start'"
                             >
                             <div
-                                class="group relative max-w-[82%] cursor-pointer rounded-lg px-2.5 py-1.5 text-[15px] leading-relaxed shadow-sm sm:max-w-[min(100%,28rem)] sm:px-3 sm:py-2"
+                                class="group relative max-w-[86%] rounded-lg px-3 py-2 text-[17px] leading-[1.4] shadow-sm sm:max-w-[min(100%,36rem)] sm:px-3.5 sm:py-2"
                                 :class="[
                                     item.message.direction === 'outbound'
                                         ? 'rounded-tr-none bg-[#d9fdd3]'
@@ -3792,7 +3837,12 @@ function scrollToBottom(smooth = false) {
                                     item.message.status === 'failed' ? 'ring-1 ring-red-300 opacity-80' : '',
                                     messageMenuId === item.message.id ? 'ring-1 ring-[#00a884]/60' : '',
                                 ]"
-                                @click.stop="openMessageMenu(item.message, $event)"
+                                @click.stop="onMessageClick(item.message, $event)"
+                                @contextmenu.prevent="openMessageMenu(item.message, $event)"
+                                @pointerdown="onMessagePointerDown(item.message, $event)"
+                                @pointerup="clearMessagePress"
+                                @pointerleave="clearMessagePress"
+                                @pointercancel="clearMessagePress"
                             >
                                 <div
                                     v-if="messageMenuId === item.message.id"
@@ -3940,6 +3990,7 @@ function scrollToBottom(smooth = false) {
                                             preload="metadata"
                                             class="max-h-72 max-w-full rounded-md"
                                             :src="attachment.url"
+                                            @click.stop
                                         />
 
                                         <a
@@ -3962,7 +4013,7 @@ function scrollToBottom(smooth = false) {
                                 </p>
 
                                 <div
-                                    class="mt-0.5 flex items-end justify-end gap-1 text-[11px] text-[#667781] sm:mt-1 sm:text-[12px]"
+                                    class="mt-1 flex items-end justify-end gap-1 text-[12px] text-[#667781] sm:text-[13px]"
                                 >
                                     <span>{{ formatMessageTime(item.message.sent_at) }}</span>
                                     <span
@@ -4131,7 +4182,7 @@ function scrollToBottom(smooth = false) {
                                         v-model="sendForm.body"
                                         rows="1"
                                         :placeholder="t('messenger.messagePh')"
-                                        class="max-h-[7.5rem] min-h-[2.75rem] w-full flex-1 resize-none overflow-y-auto border-0 bg-transparent py-2.5 pr-1 text-[15px] leading-snug text-[#111b21] placeholder:text-[#8696a0] focus:ring-0"
+                                        class="max-h-[7.5rem] min-h-[2.75rem] w-full flex-1 resize-none overflow-y-auto border-0 bg-transparent py-2.5 pr-1 text-[17px] leading-snug text-[#111b21] placeholder:text-[#8696a0] focus:ring-0"
                                         :disabled="isRecording"
                                         @keydown="onMessageInputKeydown"
                                         @input="resizeMessageInput"
