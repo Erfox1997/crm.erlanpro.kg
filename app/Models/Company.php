@@ -6,7 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 class Company extends Model
 {
@@ -19,6 +21,10 @@ class Company extends Model
         'settings',
     ];
 
+    protected $appends = [
+        'logo_url',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -27,6 +33,40 @@ class Company extends Model
             'blocked_at' => 'datetime',
             'settings' => 'array',
         ];
+    }
+
+    public function getLogoUrlAttribute(): ?string
+    {
+        $path = is_array($this->settings) ? ($this->settings['logo_path'] ?? null) : null;
+        if (! is_string($path) || $path === '' || ! Storage::disk('public')->exists($path)) {
+            return null;
+        }
+
+        return asset('storage/'.$path);
+    }
+
+    public function storeLogo(UploadedFile $file): void
+    {
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'png');
+        if (! in_array($extension, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            $extension = 'png';
+        }
+
+        $directory = 'companies/'.$this->id;
+        $filename = 'logo.'.$extension;
+        $path = $directory.'/'.$filename;
+        $settings = $this->settings ?? [];
+        $previous = $settings['logo_path'] ?? null;
+
+        if (is_string($previous) && $previous !== '' && $previous !== $path) {
+            Storage::disk('public')->delete($previous);
+        }
+
+        Storage::disk('public')->delete($path);
+        $file->storeAs($directory, $filename, 'public');
+
+        $settings['logo_path'] = $path;
+        $this->update(['settings' => $settings]);
     }
 
     public function isBlocked(): bool

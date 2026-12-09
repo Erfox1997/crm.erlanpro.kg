@@ -4,6 +4,7 @@ import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 defineProps({
@@ -31,6 +32,36 @@ const form = useForm({
     email: user.email,
     telegram_username: user.telegram_username || '',
 });
+
+const page = usePage();
+const logoForm = useForm({
+    logo: null,
+});
+const logoPreview = ref('');
+const currentLogo = computed(() => logoPreview.value || page.props.company?.logo_url || '');
+
+function onLogo(event) {
+    const file = event.target.files?.[0] ?? null;
+    logoForm.logo = file;
+    if (logoPreview.value) {
+        URL.revokeObjectURL(logoPreview.value);
+    }
+    logoPreview.value = file ? URL.createObjectURL(file) : '';
+}
+
+function saveLogo() {
+    logoForm.post(route('profile.logo'), {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            logoForm.reset();
+            if (logoPreview.value) {
+                URL.revokeObjectURL(logoPreview.value);
+                logoPreview.value = '';
+            }
+        },
+    });
+}
 </script>
 
 <template>
@@ -40,6 +71,37 @@ const form = useForm({
                 {{ t('profile.information') }}
             </h2>
         </header>
+
+        <form v-if="page.props.company" class="mt-6 space-y-4" @submit.prevent="saveLogo">
+            <div>
+                <InputLabel :value="t('profile.logo')" />
+                <div class="mt-2 flex items-center gap-4">
+                    <img
+                        v-if="currentLogo"
+                        :src="currentLogo"
+                        alt=""
+                        class="h-16 w-16 rounded-xl border border-slate-200 bg-white object-contain"
+                    >
+                    <div
+                        v-else
+                        class="flex h-16 w-16 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400"
+                    >
+                        Logo
+                    </div>
+                    <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        class="block w-full text-sm text-slate-600"
+                        @change="onLogo"
+                    >
+                </div>
+                <p class="mt-1 text-xs text-slate-500">{{ t('profile.logoHint') }}</p>
+                <InputError class="mt-2" :message="logoForm.errors.logo" />
+            </div>
+            <PrimaryButton :disabled="logoForm.processing || !logoForm.logo">
+                {{ t('common.save') }}
+            </PrimaryButton>
+        </form>
 
         <form
             @submit.prevent="form.patch(route('profile.update'))"

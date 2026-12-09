@@ -5,7 +5,7 @@ import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 const props = defineProps({
     profile: {
@@ -39,7 +39,11 @@ const profileForm = useForm({
     phone: props.profile.phone || '',
     email: props.profile.email || '',
     address: props.profile.address || '',
+    logo: null,
 });
+const logoPreview = ref('');
+const photoPreview = ref('');
+const photoName = ref('');
 
 const generateForm = useForm({
     counterparty_name: '',
@@ -63,13 +67,87 @@ watch(() => props.profile, (profile) => {
     profileForm.address = profile.address || '';
 });
 
+const shownLogo = computed(() => logoPreview.value || props.profile.logo_url || '');
+
+function onLogo(event) {
+    const file = event.target.files?.[0] ?? null;
+    profileForm.logo = file;
+    if (logoPreview.value) {
+        URL.revokeObjectURL(logoPreview.value);
+    }
+    logoPreview.value = file ? URL.createObjectURL(file) : '';
+}
+
 function saveProfile() {
-    profileForm.put(route('proposals.profile'), { preserveScroll: true });
+    profileForm.transform((data) => {
+        if (!data.logo) {
+            const copy = { ...data };
+            delete copy.logo;
+            return copy;
+        }
+
+        return data;
+    }).put(route('proposals.profile'), {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            profileForm.logo = null;
+            if (logoPreview.value) {
+                URL.revokeObjectURL(logoPreview.value);
+                logoPreview.value = '';
+            }
+        },
+    });
+}
+
+function setPhoto(file) {
+    generateForm.photo = file;
+    photoName.value = file?.name || 'image.png';
+    if (photoPreview.value) {
+        URL.revokeObjectURL(photoPreview.value);
+    }
+    photoPreview.value = file ? URL.createObjectURL(file) : '';
 }
 
 function onPhoto(event) {
-    generateForm.photo = event.target.files?.[0] ?? null;
+    setPhoto(event.target.files?.[0] ?? null);
 }
+
+function onPaste(event) {
+    const items = event.clipboardData?.items;
+    if (!items) {
+        return;
+    }
+
+    for (const item of items) {
+        if (!item.type.startsWith('image/')) {
+            continue;
+        }
+
+        const file = item.getAsFile();
+        if (!file) {
+            return;
+        }
+
+        event.preventDefault();
+        const named = file.name && file.name !== 'image.png'
+            ? file
+            : new File([file], `paste.${file.type.split('/')[1] || 'png'}`, { type: file.type });
+        setPhoto(named);
+        return;
+    }
+}
+
+onMounted(() => window.addEventListener('paste', onPaste));
+onUnmounted(() => {
+    window.removeEventListener('paste', onPaste);
+    if (logoPreview.value) {
+        URL.revokeObjectURL(logoPreview.value);
+    }
+    if (photoPreview.value) {
+        URL.revokeObjectURL(photoPreview.value);
+    }
+});
 
 function generate() {
     generateForm.post(route('proposals.store'), {
@@ -77,6 +155,11 @@ function generate() {
         preserveScroll: true,
         onSuccess: () => {
             generateForm.reset('counterparty_name', 'photo');
+            photoName.value = '';
+            if (photoPreview.value) {
+                URL.revokeObjectURL(photoPreview.value);
+                photoPreview.value = '';
+            }
         },
     });
 }
@@ -107,7 +190,7 @@ async function downloadPdf() {
             margin: [10, 10, 12, 10],
             filename: `${selected.value.number}.pdf`,
             image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, backgroundColor: '#ffffff' },
+            html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true },
             jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
             pagebreak: { mode: ['css', 'legacy'] },
         }).from(el).save();
@@ -146,6 +229,24 @@ async function downloadPdf() {
                                 <InputLabel value="Адрес" />
                                 <TextInput v-model="profileForm.address" class="mt-1 block w-full" />
                             </div>
+                            <div>
+                                <InputLabel value="Логотип" />
+                                <div class="mt-1 flex items-center gap-3">
+                                    <img
+                                        v-if="shownLogo"
+                                        :src="shownLogo"
+                                        alt=""
+                                        class="h-14 w-14 rounded-lg border border-slate-200 bg-white object-contain"
+                                    >
+                                    <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp,image/gif"
+                                        class="block w-full text-sm text-slate-600"
+                                        @change="onLogo"
+                                    >
+                                </div>
+                                <InputError class="mt-2" :message="profileForm.errors.logo" />
+                            </div>
                             <PrimaryButton :disabled="profileForm.processing">Сохранить</PrimaryButton>
                         </form>
                     </section>
@@ -173,6 +274,13 @@ async function downloadPdf() {
                                     class="mt-1 block w-full text-sm text-slate-600"
                                     @change="onPhoto"
                                 />
+                                <p class="mt-1 text-xs text-slate-500">Можно вставить скопированное фото: Ctrl+V</p>
+                                <img
+                                    v-if="photoPreview"
+                                    :src="photoPreview"
+                                    alt=""
+                                    class="mt-2 max-h-28 rounded-lg border border-slate-200 object-contain"
+                                >
                                 <InputError class="mt-2" :message="generateForm.errors.photo" />
                             </div>
                             <PrimaryButton :disabled="generateForm.processing || !chatGptConnected || !generateForm.photo">
@@ -222,10 +330,20 @@ async function downloadPdf() {
                         </div>
                         <p v-if="downloadError" class="mb-3 text-sm text-red-600">{{ downloadError }}</p>
                         <div id="proposal-sheet" class="bg-white px-6 py-8 text-slate-900">
-                            <p class="text-xl font-bold">{{ profileForm.legal_name || 'Организация' }}</p>
-                            <p class="mt-1 text-sm text-slate-600">
-                                {{ [profileForm.address, profileForm.phone, profileForm.email].filter(Boolean).join(' · ') }}
-                            </p>
+                            <div class="flex items-start gap-4">
+                                <img
+                                    v-if="shownLogo"
+                                    :src="shownLogo"
+                                    alt=""
+                                    class="h-16 w-16 shrink-0 object-contain"
+                                >
+                                <div>
+                                    <p class="text-xl font-bold">{{ profileForm.legal_name || 'Организация' }}</p>
+                                    <p class="mt-1 text-sm text-slate-600">
+                                        {{ [profileForm.address, profileForm.phone, profileForm.email].filter(Boolean).join(' · ') }}
+                                    </p>
+                                </div>
+                            </div>
                             <h2 class="mt-8 text-center text-2xl font-bold tracking-wide">КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ</h2>
                             <p class="mt-2 text-center text-sm text-slate-600">{{ selected.number }} от {{ selected.created_at }}</p>
                             <p v-if="selected.counterparty_name" class="mt-6 text-sm">

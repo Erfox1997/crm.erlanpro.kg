@@ -1090,7 +1090,9 @@
     "telegramThenStartBot": "Then press /start in the managers bot.",
     "telegramLinked": "✓ linked",
     "telegramWaiting": "waiting for /start",
-    "telegramHint": "Enter your Telegram username to open the CRM from the bot."
+    "telegramHint": "Enter your Telegram username to open the CRM from the bot.",
+    "logo": "Company logo",
+    "logoHint": "Every employee sees it."
   },
   "legal": {
     "title": "Legal details",

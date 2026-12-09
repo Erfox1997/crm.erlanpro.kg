@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\Company;
 use App\Models\User;
 use App\Services\Telegram\ManagerTelegramBotService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -81,6 +82,21 @@ class ProfileController extends Controller
         $user->save();
 
         return Redirect::route('profile.edit');
+    }
+
+    public function updateLogo(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->company_id, 403);
+
+        $request->validate([
+            'logo' => 'required|image|mimes:jpeg,jpg,png,webp,gif|max:4096',
+        ]);
+
+        $company = Company::query()->findOrFail((int) $user->company_id);
+        $company->storeLogo($request->file('logo'));
+
+        return back()->with('success', __('Логотип сохранён.'));
     }
 
     /**

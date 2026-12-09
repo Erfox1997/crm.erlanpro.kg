@@ -583,13 +583,19 @@ onUnmounted(() => {
                 </button>
 
                 <div
-                    v-if="page.props.company && !collapseLabels"
-                    class="rounded-xl bg-slate-50 px-3 py-2.5"
-                    :class="collapseLabels ? 'md:p-2 md:text-center' : ''"
+                    v-if="page.props.company"
+                    class="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5"
+                    :class="collapseLabels ? 'md:justify-center md:px-2' : ''"
                 >
+                    <img
+                        v-if="page.props.company.logo_url"
+                        :src="page.props.company.logo_url"
+                        alt=""
+                        class="h-8 w-8 shrink-0 rounded-lg bg-white object-contain"
+                    >
+                    <div v-show="!collapseLabels" class="min-w-0">
                     <p
                         class="truncate text-sm font-semibold text-slate-800"
-                        :class="collapseLabels ? 'md:sr-only' : ''"
                     >
                         {{ page.props.company.name }}
                     </p>
@@ -607,6 +613,7 @@ onUnmounted(() => {
                     >
                         {{ page.props.company.tariff.name }}
                     </p>
+                    </div>
                 </div>
             </div>
         </aside>

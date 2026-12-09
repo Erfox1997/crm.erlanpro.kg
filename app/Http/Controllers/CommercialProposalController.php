@@ -46,9 +46,14 @@ class CommercialProposalController extends Controller
             'phone' => 'nullable|string|max:64',
             'email' => 'nullable|string|max:120',
             'address' => 'nullable|string|max:255',
+            'logo' => 'nullable|image|mimes:jpeg,jpg,png,webp,gif|max:4096',
         ]);
 
         $company = Company::query()->findOrFail((int) $request->user()->company_id);
+        if ($request->hasFile('logo')) {
+            $company->storeLogo($request->file('logo'));
+            $company->refresh();
+        }
         $settings = $company->settings ?? [];
         $settings['proposal_profile'] = [
             'legal_name' => trim((string) ($validated['legal_name'] ?? '')),
@@ -128,7 +133,7 @@ class CommercialProposalController extends Controller
     }
 
     /**
-     * @return array{legal_name: string, phone: string, email: string, address: string}
+     * @return array{legal_name: string, phone: string, email: string, address: string, logo_url: ?string}
      */
     private function profile(Company $company): array
     {
@@ -141,6 +146,7 @@ class CommercialProposalController extends Controller
             'phone' => (string) ($stored['phone'] ?? ''),
             'email' => (string) ($stored['email'] ?? ''),
             'address' => (string) ($stored['address'] ?? ''),
+            'logo_url' => $company->logo_url,
         ];
     }
 

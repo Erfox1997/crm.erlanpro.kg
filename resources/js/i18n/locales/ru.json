@@ -1090,7 +1090,9 @@
     "telegramThenStartBot": "Затем нажмите /start в боте менеджеров.",
     "telegramLinked": "✓ привязан",
     "telegramWaiting": "ожидает /start",
-    "telegramHint": "Укажите username Telegram, чтобы открывать CRM из бота."
+    "telegramHint": "Укажите username Telegram, чтобы открывать CRM из бота.",
+    "logo": "Логотип компании",
+    "logoHint": "Его видят все сотрудники."
   },
   "legal": {
     "title": "Реквизиты",
