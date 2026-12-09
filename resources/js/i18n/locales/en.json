@@ -472,6 +472,7 @@
       "draft": "Draft",
       "calculate": "Calculate",
       "sellBtn": "Sell",
+      "skipReceipt": "Don't send a receipt",
       "errCatalog": "Failed to load catalog",
       "errDraft": "Failed to save draft",
       "errPay": "Payment must equal the total",
@@ -604,7 +605,9 @@
     "type": {
       "text": "Text",
       "voice": "Voice",
-      "image": "Image"
+      "image": "Image",
+      "file": "File",
+      "link": "Link"
     },
     "searchPh": "Search by name or text…",
     "excelSample": "Excel sample",
@@ -627,6 +630,13 @@
     "title": "Quick replies",
     "audioFile": "Audio file (M4A, MP3, WAV)",
     "imageFile": "Image (JPG, PNG, WEBP)",
+    "fileLabel": "Document (PDF, Word, Excel and others)",
+    "newFileOptional": "New document (optional)",
+    "link": "Link",
+    "linkPh": "https://",
+    "insertLink": "Insert link",
+    "fileTemplate": "Document",
+    "linkTemplate": "Link",
     "newAudioOptional": "New audio file (optional)",
     "newImageOptional": "New image (optional)",
     "voiceTemplate": "Voice template",

@@ -21,9 +21,10 @@ const props = defineProps({
     submitUrl: { type: String, required: true },
     quoteUrl: { type: String, required: true },
     draftUrl: { type: String, required: true },
+    sendReceipt: { type: Boolean, default: true },
 });
 
-const emit = defineEmits(['close', 'sale-pending', 'sale-finished', 'quote-finished']);
+const emit = defineEmits(['close', 'sale-pending', 'sale-finished', 'quote-finished', 'update:sendReceipt']);
 
 const loading = ref(false);
 const loadError = ref('');
@@ -524,22 +525,27 @@ async function submit() {
             unit_type: line.unit_type || 'primary',
         })),
         payments: paymentPayload,
+        send_receipt: props.sendReceipt !== false,
     };
 
-    emit('sale-pending', {
-        clientId,
-        total,
-        currency: currency.value,
-    });
+    const willSendReceipt = props.sendReceipt !== false;
+    if (willSendReceipt) {
+        emit('sale-pending', {
+            clientId,
+            total,
+            currency: currency.value,
+        });
+    }
     hasDraft.value = false;
     close();
 
     try {
         const { data } = await window.axios.post(props.submitUrl, payload, { headers: jsonHeaders });
         emit('sale-finished', {
-            clientId,
+            clientId: willSendReceipt ? clientId : null,
             ok: true,
             warning: data?.warning || '',
+            sendReceipt: typeof data?.send_receipt === 'boolean' ? data.send_receipt : willSendReceipt,
         });
     } catch (error) {
         const message = error?.response?.data?.message
@@ -892,6 +898,15 @@ function money(value) {
             </div>
 
             <div class="space-y-2 border-t border-slate-200 px-4 py-3">
+                <label class="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                        type="checkbox"
+                        class="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        :checked="sendReceipt === false"
+                        @change="emit('update:sendReceipt', !$event.target.checked)"
+                    >
+                    {{ t('messenger.sell.skipReceipt') }}
+                </label>
                 <div class="flex gap-2">
                     <SecondaryButton
                         type="button"

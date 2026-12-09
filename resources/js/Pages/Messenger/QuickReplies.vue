@@ -66,6 +66,9 @@ const importForm = useForm({
     file: null,
 });
 
+const createLinkDraft = ref('');
+const editLinkDraft = ref('');
+
 const typeMetaBase = {
     text: {
         badge: 'bg-violet-100 text-violet-700 ring-violet-200',
@@ -90,6 +93,22 @@ const typeMetaBase = {
         card: 'from-emerald-500/10 to-teal-500/5 border-emerald-100',
         dot: 'bg-emerald-500',
         typeKey: 'image',
+    },
+    file: {
+        badge: 'bg-amber-100 text-amber-800 ring-amber-200',
+        iconWrap: 'bg-amber-100 text-amber-700',
+        icon: 'M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z',
+        card: 'from-amber-500/10 to-orange-500/5 border-amber-100',
+        dot: 'bg-amber-500',
+        typeKey: 'file',
+    },
+    link: {
+        badge: 'bg-sky-100 text-sky-800 ring-sky-200',
+        iconWrap: 'bg-sky-100 text-sky-700',
+        icon: 'M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244',
+        card: 'from-sky-500/10 to-blue-500/5 border-sky-100',
+        dot: 'bg-sky-500',
+        typeKey: 'link',
     },
 };
 
@@ -168,6 +187,8 @@ const stats = computed(() => {
         text: list.filter((item) => item.type === 'text').length,
         audio: list.filter((item) => item.type === 'audio').length,
         image: list.filter((item) => item.type === 'image').length,
+        file: list.filter((item) => item.type === 'file').length,
+        link: list.filter((item) => item.type === 'link').length,
     };
 });
 
@@ -217,6 +238,10 @@ const createAttachmentLabel = computed(() => {
         return t('quickReplies.imageFile');
     }
 
+    if (createForm.type === 'file') {
+        return t('quickReplies.fileLabel');
+    }
+
     return '';
 });
 
@@ -227,6 +252,10 @@ const editAttachmentLabel = computed(() => {
 
     if (editForm.type === 'image') {
         return t('quickReplies.newImageOptional');
+    }
+
+    if (editForm.type === 'file') {
+        return t('quickReplies.newFileOptional');
     }
 
     return '';
@@ -475,7 +504,7 @@ function onImportChange(event) {
 }
 
 function previewText(item) {
-    if (item.type === 'text') {
+    if (item.type === 'text' || item.type === 'link') {
         return item.body;
     }
 
@@ -483,7 +512,46 @@ function previewText(item) {
         return item.body || t('quickReplies.voiceTemplate');
     }
 
+    if (item.type === 'file') {
+        return item.attachment_name || item.body || t('quickReplies.fileTemplate');
+    }
+
     return item.body || t('quickReplies.imageNoCaption');
+}
+
+function acceptFor(type) {
+    if (type === 'audio') {
+        return 'audio/*';
+    }
+
+    if (type === 'image') {
+        return 'image/*';
+    }
+
+    if (type === 'file') {
+        return '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip,.rar,.7z';
+    }
+
+    return '';
+}
+
+function insertLink(target) {
+    const draft = target === 'edit' ? editLinkDraft.value : createLinkDraft.value;
+    const url = String(draft || '').trim();
+    if (!url) {
+        return;
+    }
+
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    const form = target === 'edit' ? editForm : createForm;
+    form.body = form.body ? `${form.body}\n${href}` : href;
+
+    if (target === 'edit') {
+        editLinkDraft.value = '';
+        return;
+    }
+
+    createLinkDraft.value = '';
 }
 
 function deleteItem(item) {
@@ -505,7 +573,7 @@ function deleteItem(item) {
         <div class="py-5 sm:py-6">
             <div class="mx-auto max-w-6xl space-y-4 px-4 sm:px-6 lg:px-8">
                 <div class="flex justify-end">
-                    <div class="flex items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    <div class="flex items-stretch overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                         <div class="flex items-center gap-2 px-4 py-2.5">
                             <div>
                                 <p class="text-[10px] font-medium uppercase tracking-wide text-slate-400">{{ t('common.total') }}</p>
@@ -531,6 +599,20 @@ function deleteItem(item) {
                             <div>
                                 <p class="text-[10px] font-medium uppercase tracking-wide text-emerald-500">{{ t('quickReplies.type.image') }}</p>
                                 <p class="text-sm font-bold text-slate-900">{{ stats.image }}</p>
+                            </div>
+                        </div>
+                        <div class="w-px bg-slate-200" />
+                        <div class="flex items-center gap-2 px-4 py-2.5">
+                            <div>
+                                <p class="text-[10px] font-medium uppercase tracking-wide text-amber-600">{{ t('quickReplies.type.file') }}</p>
+                                <p class="text-sm font-bold text-slate-900">{{ stats.file }}</p>
+                            </div>
+                        </div>
+                        <div class="w-px bg-slate-200" />
+                        <div class="flex items-center gap-2 px-4 py-2.5">
+                            <div>
+                                <p class="text-[10px] font-medium uppercase tracking-wide text-sky-600">{{ t('quickReplies.type.link') }}</p>
+                                <p class="text-sm font-bold text-slate-900">{{ stats.link }}</p>
                             </div>
                         </div>
                     </div>
@@ -770,7 +852,7 @@ function deleteItem(item) {
 
                                     <div class="min-w-0 flex-1">
                                         <p
-                                            v-if="item.type === 'text'"
+                                            v-if="item.type === 'text' || item.type === 'link' || item.type === 'file'"
                                             class="truncate text-sm text-slate-500"
                                         >
                                             {{ previewText(item) }}
@@ -877,10 +959,25 @@ function deleteItem(item) {
                 class="space-y-4 p-6"
             >
                 <div
-                    v-if="viewingItem.type === 'text'"
+                    v-if="viewingItem.type === 'text' || viewingItem.type === 'link'"
                     class="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
                 >
                     {{ viewingItem.body }}
+                </div>
+
+                <div
+                    v-else-if="viewingItem.type === 'file'"
+                    class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                >
+                    <a
+                        v-if="viewingItem.attachment_url"
+                        :href="viewingItem.attachment_url"
+                        target="_blank"
+                        class="text-sm font-semibold text-[#2f6bff] hover:underline"
+                    >
+                        {{ viewingItem.attachment_name || t('quickReplies.fileTemplate') }}
+                    </a>
+                    <p v-if="viewingItem.body" class="whitespace-pre-wrap text-sm text-slate-600">{{ viewingItem.body }}</p>
                 </div>
 
                 <div
@@ -947,7 +1044,7 @@ function deleteItem(item) {
             >
                 <div>
                     <InputLabel :value="t('quickReplies.typeLabel')" />
-                    <div class="mt-2 grid grid-cols-3 gap-2">
+                    <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                         <button
                             v-for="(meta, type) in typeMeta"
                             :key="type"
@@ -1022,6 +1119,39 @@ function deleteItem(item) {
                         class="mt-1"
                         :message="createForm.errors.body"
                     />
+                    <div class="mt-2 flex gap-2">
+                        <input
+                            v-model="createLinkDraft"
+                            type="url"
+                            class="block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
+                            :placeholder="t('quickReplies.linkPh')"
+                        >
+                        <button
+                            type="button"
+                            class="shrink-0 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            @click="insertLink('create')"
+                        >
+                            {{ t('quickReplies.insertLink') }}
+                        </button>
+                    </div>
+                </div>
+
+                <div v-else-if="createForm.type === 'link'">
+                    <InputLabel
+                        for="create-link"
+                        :value="t('quickReplies.link')"
+                    />
+                    <input
+                        id="create-link"
+                        v-model="createForm.body"
+                        type="url"
+                        class="mt-1 block w-full rounded-xl border-slate-300 shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
+                        :placeholder="t('quickReplies.linkPh')"
+                    >
+                    <InputError
+                        class="mt-1"
+                        :message="createForm.errors.body"
+                    />
                 </div>
 
                 <div v-else>
@@ -1044,7 +1174,7 @@ function deleteItem(item) {
                         id="create-attachment"
                         type="file"
                         class="hidden"
-                        :accept="createForm.type === 'audio' ? 'audio/*' : 'image/*'"
+                        :accept="acceptFor(createForm.type)"
                         @change="onCreateAttachmentChange"
                     >
                     <InputError
@@ -1112,7 +1242,7 @@ function deleteItem(item) {
             >
                 <div>
                     <InputLabel :value="t('quickReplies.typeLabel')" />
-                    <div class="mt-2 grid grid-cols-3 gap-2">
+                    <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                         <button
                             v-for="(meta, type) in typeMeta"
                             :key="type"
@@ -1173,6 +1303,35 @@ function deleteItem(item) {
                         class="mt-1"
                         :message="editForm.errors.body"
                     />
+                    <div class="mt-2 flex gap-2">
+                        <input
+                            v-model="editLinkDraft"
+                            type="url"
+                            class="block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
+                            :placeholder="t('quickReplies.linkPh')"
+                        >
+                        <button
+                            type="button"
+                            class="shrink-0 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            @click="insertLink('edit')"
+                        >
+                            {{ t('quickReplies.insertLink') }}
+                        </button>
+                    </div>
+                </div>
+
+                <div v-else-if="editForm.type === 'link'">
+                    <InputLabel :value="t('quickReplies.link')" />
+                    <input
+                        v-model="editForm.body"
+                        type="url"
+                        class="mt-1 block w-full rounded-xl border-slate-300 shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
+                        :placeholder="t('quickReplies.linkPh')"
+                    >
+                    <InputError
+                        class="mt-1"
+                        :message="editForm.errors.body"
+                    />
                 </div>
 
                 <div v-else>
@@ -1186,6 +1345,12 @@ function deleteItem(item) {
                             alt=""
                             class="max-h-48 w-full object-cover"
                         >
+                        <div
+                            v-else-if="selectedItem.type === 'file'"
+                            class="px-4 py-3 text-sm font-medium text-slate-700"
+                        >
+                            {{ selectedItem.attachment_name || t('quickReplies.fileTemplate') }}
+                        </div>
                         <div
                             v-else-if="selectedItem.type === 'audio'"
                             class="p-4"
@@ -1213,7 +1378,7 @@ function deleteItem(item) {
                             id="edit-attachment"
                             type="file"
                             class="hidden"
-                            :accept="editForm.type === 'audio' ? 'audio/*' : 'image/*'"
+                            :accept="acceptFor(editForm.type)"
                             @change="onEditAttachmentChange"
                         >
                         <InputError

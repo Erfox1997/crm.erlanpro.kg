@@ -474,6 +474,28 @@ class MessengerController extends Controller
         ]);
     }
 
+    public function updateReceiptPreference(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless((int) $conversation->company_id === (int) $user->company_id, 403);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+
+        $validated = $request->validate([
+            'send_receipt' => ['required', 'boolean'],
+        ]);
+
+        $conversation->update([
+            'send_receipt' => (bool) $validated['send_receipt'],
+        ]);
+
+        return response()->json([
+            'conversation' => [
+                'id' => $conversation->id,
+                'send_receipt' => (bool) $conversation->send_receipt,
+            ],
+        ]);
+    }
+
     public function improveWithAi(Request $request): JsonResponse
     {
         $companyId = (int) $request->user()->company_id;
@@ -1032,9 +1054,9 @@ class MessengerController extends Controller
                     return $this->messengerSendError($request, __('WhatsApp (Wappi) не подключён.'));
                 }
 
-                if ($quickReply->type === 'text') {
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
                     $this->wappi->sendMessage($integration, $conversation, (string) $quickReply->body);
-                } elseif (in_array($quickReply->type, ['audio', 'image'], true)) {
+                } elseif (in_array($quickReply->type, ['audio', 'image', 'file'], true)) {
                     $this->dispatchWappiQuickReply($integration, $conversation, $quickReply);
                 } else {
                     return $this->messengerSendError($request, __('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
@@ -1045,23 +1067,39 @@ class MessengerController extends Controller
                     return $this->messengerSendError($request, __('Facebook не подключён.'));
                 }
 
-                $this->dispatchQuickReply($this->facebook, $integration, $conversation, $quickReply);
+                if ($quickReply->type === 'file') {
+                    return $this->messengerSendError($request, __('В Facebook можно отправить только фото.'));
+                }
+
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
+                    $this->facebook->sendMessage($integration, $conversation, (string) $quickReply->body);
+                } else {
+                    $this->dispatchQuickReply($this->facebook, $integration, $conversation, $quickReply);
+                }
             } elseif ($conversation->channel === IntegrationProvider::Instagram->value) {
                 $integration = $this->instagram->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('Instagram не подключён.'));
                 }
 
-                $this->dispatchQuickReply($this->instagram, $integration, $conversation, $quickReply);
+                if ($quickReply->type === 'file') {
+                    return $this->messengerSendError($request, __('В Instagram можно отправить только фото.'));
+                }
+
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
+                    $this->instagram->sendMessage($integration, $conversation, (string) $quickReply->body);
+                } else {
+                    $this->dispatchQuickReply($this->instagram, $integration, $conversation, $quickReply);
+                }
             } elseif ($conversation->channel === IntegrationProvider::Telegram->value) {
                 $integration = $this->telegram->integrationForCompany($companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('Telegram не подключён.'));
                 }
 
-                if ($quickReply->type === 'text') {
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
                     $this->telegram->sendMessage($integration, $conversation, (string) $quickReply->body);
-                } elseif (in_array($quickReply->type, ['audio', 'image'], true)) {
+                } elseif (in_array($quickReply->type, ['audio', 'image', 'file'], true)) {
                     $this->dispatchTelegramQuickReply($integration, $conversation, $quickReply);
                 } else {
                     return $this->messengerSendError($request, __('Медиа-шаблоны для Telegram пока не поддерживаются.'));
@@ -1143,6 +1181,7 @@ class MessengerController extends Controller
             ),
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
+            'send_receipt' => (bool) $conversation->send_receipt,
         ];
 
         $funnelDeal = $this->messengerFunnel->dealPayloadForConversation($conversation);
@@ -1210,6 +1249,7 @@ class MessengerController extends Controller
             'unread_count' => $unreadCount ?? $this->unread->unreadCountForConversation($conversation),
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
+            'send_receipt' => (bool) $conversation->send_receipt,
         ];
     }
 
@@ -1435,6 +1475,19 @@ class MessengerController extends Controller
             return;
         }
 
+        if ($quickReply->type === 'file') {
+            $this->telegram->sendDocumentMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'file',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
         throw new \RuntimeException(__('Медиа-шаблоны для Telegram пока не поддерживаются.'));
     }
 
@@ -1443,7 +1496,7 @@ class MessengerController extends Controller
         MessengerConversation $conversation,
         MessengerQuickReply $quickReply,
     ): void {
-        if ($quickReply->type === 'text') {
+        if (in_array($quickReply->type, ['text', 'link'], true)) {
             $this->wappi->sendMessage($integration, $conversation, (string) $quickReply->body);
 
             return;
@@ -1476,6 +1529,19 @@ class MessengerController extends Controller
                 $conversation,
                 $path,
                 $quickReply->attachment_name ?: 'image.jpg',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
+        if ($quickReply->type === 'file') {
+            $this->wappi->sendDocumentMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'file',
                 $quickReply->attachment_mime,
                 $quickReply->body,
             );
@@ -1618,10 +1684,14 @@ class MessengerController extends Controller
         MessengerConversation $conversation,
         MessengerQuickReply $quickReply,
     ): void {
-        if ($quickReply->type === 'text') {
+        if (in_array($quickReply->type, ['text', 'link'], true)) {
             $service->sendMessage($integration, $conversation, (string) $quickReply->body);
 
             return;
+        }
+
+        if ($quickReply->type === 'file') {
+            throw new \RuntimeException(__('В этом канале можно отправить только фото.'));
         }
 
         if (! $quickReply->attachment_path) {

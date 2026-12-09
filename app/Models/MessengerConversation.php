@@ -21,6 +21,7 @@ class MessengerConversation extends Model
         'last_message_at',
         'last_read_at',
         'is_marked_unread',
+        'send_receipt',
     ];
 
     protected function casts(): array
@@ -29,6 +30,7 @@ class MessengerConversation extends Model
             'last_message_at' => 'datetime',
             'last_read_at' => 'datetime',
             'is_marked_unread' => 'boolean',
+            'send_receipt' => 'boolean',
         ];
     }
 

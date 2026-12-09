@@ -14,6 +14,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -144,7 +145,7 @@ class MessengerQuickReplyController extends Controller
         $type = (string) $request->input('type', 'text');
 
         $validated = $request->validate([
-            'type' => 'required|in:text,audio,image',
+            'type' => 'required|in:text,audio,image,file,link',
             'title' => 'required|string|max:120',
             'body' => 'nullable|string|max:2000',
             'attachment' => 'nullable|file|max:16384',
@@ -161,7 +162,11 @@ class MessengerQuickReplyController extends Controller
             return back()->withErrors(['body' => __('Укажите текст шаблона.')]);
         }
 
-        if (in_array($type, ['audio', 'image'], true) && ! $request->hasFile('attachment')) {
+        if ($type === 'link' && ! $this->isHttpUrl((string) ($validated['body'] ?? ''))) {
+            return back()->withErrors(['body' => __('Укажите ссылку, начиная с http:// или https://.')]);
+        }
+
+        if (in_array($type, ['audio', 'image', 'file'], true) && ! $request->hasFile('attachment')) {
             return back()->withErrors(['attachment' => __('Загрузите файл для шаблона.')]);
         }
 
@@ -178,7 +183,7 @@ class MessengerQuickReplyController extends Controller
             )
             ->max('sort_order') + 1;
 
-        $attachmentMeta = in_array($type, ['audio', 'image'], true)
+        $attachmentMeta = in_array($type, ['audio', 'image', 'file'], true)
             ? $this->storeAttachment($request->file('attachment'), $companyId, $type)
             : [
                 'attachment_path' => null,
@@ -279,7 +284,7 @@ class MessengerQuickReplyController extends Controller
         $type = (string) $request->input('type', $quickReply->type);
 
         $validated = $request->validate([
-            'type' => 'required|in:text,audio,image',
+            'type' => 'required|in:text,audio,image,file,link',
             'title' => 'required|string|max:120',
             'body' => 'nullable|string|max:2000',
             'attachment' => 'nullable|file|max:16384',
@@ -296,9 +301,13 @@ class MessengerQuickReplyController extends Controller
             return back()->withErrors(['body' => __('Укажите текст шаблона.')]);
         }
 
-        if (in_array($type, ['audio', 'image'], true)
+        if ($type === 'link' && ! $this->isHttpUrl((string) ($validated['body'] ?? ''))) {
+            return back()->withErrors(['body' => __('Укажите ссылку, начиная с http:// или https://.')]);
+        }
+
+        if (in_array($type, ['audio', 'image', 'file'], true)
             && ! $request->hasFile('attachment')
-            && ! $quickReply->attachment_path) {
+            && ! ($quickReply->attachment_path && $quickReply->type === $type)) {
             return back()->withErrors(['attachment' => __('Загрузите файл для шаблона.')]);
         }
 
@@ -306,7 +315,7 @@ class MessengerQuickReplyController extends Controller
         if ($request->hasFile('attachment')) {
             $this->deleteAttachment($quickReply);
             $attachmentMeta = $this->storeAttachment($request->file('attachment'), $quickReply->company_id, $type);
-        } elseif ($type === 'text') {
+        } elseif (in_array($type, ['text', 'link'], true)) {
             $this->deleteAttachment($quickReply);
             $attachmentMeta = [
                 'attachment_path' => null,
@@ -434,8 +443,13 @@ class MessengerQuickReplyController extends Controller
             ];
         }
 
-        $extension = $file->getClientOriginalExtension() ?: ($type === 'audio' ? 'm4a' : 'jpg');
-        $filename = Str::uuid().'.'.strtolower($extension);
+        $extension = strtolower($file->getClientOriginalExtension() ?: ($type === 'audio' ? 'm4a' : ($type === 'file' ? 'bin' : 'jpg')));
+        if (in_array($extension, ['php', 'phtml', 'exe', 'bat', 'cmd', 'js', 'html', 'htm', 'svg', 'msi'], true)) {
+            throw ValidationException::withMessages([
+                'attachment' => __('Этот тип файла нельзя прикрепить.'),
+            ]);
+        }
+        $filename = Str::uuid().'.'.$extension;
         $directory = "quick-replies/{$companyId}";
 
         $path = $file->storeAs($directory, $filename, 'local');
@@ -445,6 +459,15 @@ class MessengerQuickReplyController extends Controller
             'attachment_mime' => $file->getMimeType() ?? 'application/octet-stream',
             'attachment_name' => $file->getClientOriginalName() ?: $filename,
         ];
+    }
+
+    protected function isHttpUrl(string $value): bool
+    {
+        $url = trim($value);
+
+        return $url !== ''
+            && preg_match('#^https?://#i', $url) === 1
+            && filter_var($url, FILTER_VALIDATE_URL) !== false;
     }
 
     protected function deleteAttachment(MessengerQuickReply $quickReply): void

@@ -276,6 +276,7 @@ class ShopSaleController extends Controller
 
         $data = $this->validatedSalePayload($request, requireFullPayment: true);
         $clientMeta = $this->clientMeta($conversation, $data);
+        $sendReceipt = $this->rememberReceiptChoice($request, $conversation);
 
         try {
             $response = $this->shop->createSale($integration, array_merge($data, $clientMeta));
@@ -300,7 +301,10 @@ class ShopSaleController extends Controller
             'shop_document_number' => $saleData['number'] ?? null,
             'status' => ShopSale::STATUS_SOLD,
             'total_amount' => (float) ($saleData['total_amount'] ?? 0),
-            'payload' => $this->receipts->snapshotPayload($saleData, array_merge($data, $clientMeta)),
+            'payload' => array_merge(
+                $this->receipts->snapshotPayload($saleData, array_merge($data, $clientMeta)),
+                ['receipt_sent' => $sendReceipt],
+            ),
         ]);
 
         ShopSaleDraft::query()
@@ -308,6 +312,19 @@ class ShopSaleController extends Controller
             ->where('conversation_id', $conversation->id)
             ->where('user_id', $user->id)
             ->delete();
+
+        if (! $sendReceipt) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => true,
+                    'sale_id' => $shopSale->id,
+                    'send_receipt' => false,
+                ]);
+            }
+
+            return redirect()
+                ->route('messenger.index', ['conversation' => $conversation->id]);
+        }
 
         try {
             $this->receipts->sendSaleReceipts(
@@ -334,6 +351,7 @@ class ShopSaleController extends Controller
             return response()->json([
                 'ok' => true,
                 'sale_id' => $shopSale->id,
+                'send_receipt' => true,
             ]);
         }
 
@@ -382,6 +400,7 @@ class ShopSaleController extends Controller
         }
 
         $clientMeta = $this->clientMeta($conversation, []);
+        $sendReceipt = $this->rememberReceiptChoice($request, $conversation);
         $shopSale = ShopSale::query()->create([
             'company_id' => $companyId,
             'user_id' => $user->id,
@@ -398,8 +417,17 @@ class ShopSaleController extends Controller
                 'payment_card' => $card,
                 'client_name' => $clientMeta['client_name'],
                 'client_phone' => $clientMeta['client_phone'],
+                'receipt_sent' => $sendReceipt,
             ],
         ]);
+
+        if (! $sendReceipt) {
+            return response()->json([
+                'ok' => true,
+                'sale_id' => $shopSale->id,
+                'send_receipt' => false,
+            ]);
+        }
 
         try {
             $this->receipts->sendToConversation(
@@ -410,6 +438,7 @@ class ShopSaleController extends Controller
             return response()->json([
                 'ok' => true,
                 'sale_id' => $shopSale->id,
+                'send_receipt' => true,
                 'warning' => __('Продажа создана, но чек не отправлен: :msg', ['msg' => $e->getMessage()]),
             ]);
         }
@@ -417,6 +446,7 @@ class ShopSaleController extends Controller
         return response()->json([
             'ok' => true,
             'sale_id' => $shopSale->id,
+            'send_receipt' => true,
         ]);
     }
 
@@ -587,7 +617,7 @@ class ShopSaleController extends Controller
             'payload' => $this->receipts->snapshotPayload($saleData, array_merge($data, $clientMeta)),
         ]);
 
-        if ($shopSale->conversation) {
+        if ($shopSale->conversation && $shopSale->conversation->send_receipt) {
             try {
                 $this->receipts->sendSaleReceipts(
                     $shopSale->conversation,
@@ -598,6 +628,10 @@ class ShopSaleController extends Controller
             } catch (\Throwable $e) {
                 return back()->with('success', __('Продажа изменена, но чек не отправлен: :msg', ['msg' => $e->getMessage()]));
             }
+        }
+
+        if (! $shopSale->conversation?->send_receipt) {
+            return back()->with('success', __('Продажа изменена.'));
         }
 
         return back()->with('success', __('Продажа изменена, чек переотправлен.'));
@@ -625,7 +659,7 @@ class ShopSaleController extends Controller
 
         $shopSale->update(['status' => ShopSale::STATUS_CANCELLED]);
 
-        if ($shopSale->conversation) {
+        if ($this->clientShouldHearAboutSale($shopSale) && $shopSale->conversation) {
             try {
                 $this->receipts->sendToConversation(
                     $shopSale->conversation,
@@ -636,6 +670,10 @@ class ShopSaleController extends Controller
             }
         }
 
+        if (! $this->clientShouldHearAboutSale($shopSale)) {
+            return back()->with('success', __('Продажа удалена.'));
+        }
+
         return back()->with('success', __('Продажа отменена, клиенту отправлено уведомление.'));
     }
 
@@ -643,7 +681,7 @@ class ShopSaleController extends Controller
     {
         $shopSale->update(['status' => ShopSale::STATUS_CANCELLED]);
 
-        if ($shopSale->conversation) {
+        if ($this->clientShouldHearAboutSale($shopSale) && $shopSale->conversation) {
             $amount = number_format((float) $shopSale->total_amount, 0, '.', ' ');
 
             try {
@@ -656,7 +694,34 @@ class ShopSaleController extends Controller
             }
         }
 
+        if (! $this->clientShouldHearAboutSale($shopSale)) {
+            return back()->with('success', __('Продажа удалена.'));
+        }
+
         return back()->with('success', __('Продажа отменена, клиенту отправлено уведомление.'));
+    }
+
+    protected function rememberReceiptChoice(Request $request, MessengerConversation $conversation): bool
+    {
+        $send = $request->exists('send_receipt')
+            ? $request->boolean('send_receipt')
+            : (bool) $conversation->send_receipt;
+
+        if ((bool) $conversation->send_receipt !== $send) {
+            $conversation->forceFill(['send_receipt' => $send])->save();
+        }
+
+        return $send;
+    }
+
+    protected function clientShouldHearAboutSale(ShopSale $shopSale): bool
+    {
+        $payload = is_array($shopSale->payload) ? $shopSale->payload : [];
+        if (array_key_exists('receipt_sent', $payload)) {
+            return (bool) $payload['receipt_sent'];
+        }
+
+        return (bool) ($shopSale->conversation?->send_receipt ?? true);
     }
 
     /**

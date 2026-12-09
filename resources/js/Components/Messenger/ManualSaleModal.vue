@@ -7,9 +7,10 @@ import { useI18n } from 'vue-i18n';
 const props = defineProps({
     show: { type: Boolean, default: false },
     submitUrl: { type: String, required: true },
+    sendReceipt: { type: Boolean, default: true },
 });
 
-const emit = defineEmits(['close', 'finished']);
+const emit = defineEmits(['close', 'finished', 'update:sendReceipt']);
 
 const { t, locale } = useI18n();
 
@@ -141,6 +142,7 @@ async function submit() {
                 items,
                 payment_cash: roundMoney(paymentCash.value),
                 payment_card: roundMoney(paymentCard.value),
+                send_receipt: props.sendReceipt !== false,
             }),
         });
 
@@ -154,7 +156,11 @@ async function submit() {
             return;
         }
 
-        emit('finished', { ok: true, warning: data.warning || '' });
+        emit('finished', {
+            ok: true,
+            warning: data.warning || '',
+            sendReceipt: typeof data.send_receipt === 'boolean' ? data.send_receipt : props.sendReceipt !== false,
+        });
         emit('close');
     } catch {
         error.value = t('common.network');
@@ -281,6 +287,16 @@ async function submit() {
                         </span>
                     </label>
                 </div>
+
+                <label class="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                        type="checkbox"
+                        class="rounded border-slate-300 text-[#2f6bff] focus:ring-[#2f6bff]"
+                        :checked="sendReceipt === false"
+                        @change="emit('update:sendReceipt', !$event.target.checked)"
+                    >
+                    {{ t('messenger.sell.skipReceipt') }}
+                </label>
 
                 <p v-if="error" class="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{{ error }}</p>
 

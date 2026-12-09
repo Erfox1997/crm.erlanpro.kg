@@ -1374,6 +1374,7 @@ function conversationFromList(id) {
         display_name: row.display_name,
         assigned_user_id: row.assigned_user_id,
         assigned_user_name: row.assigned_user_name,
+        send_receipt: row.send_receipt !== false,
     };
 }
 
@@ -2057,9 +2058,45 @@ function onSalePending({ clientId, total, currency: saleCurrency }) {
     );
 }
 
-async function onSaleFinished({ clientId, ok, message, warning }) {
+function applySendReceipt(conversationId, sendReceipt) {
+    const id = Number(conversationId);
+    localConversations.value = localConversations.value.map((item) => (
+        Number(item.id) === id ? { ...item, send_receipt: sendReceipt } : item
+    ));
+    if (selectedConversation.value && Number(selectedConversation.value.id) === id) {
+        selectedConversation.value = { ...selectedConversation.value, send_receipt: sendReceipt };
+    }
+}
+
+async function saveSendReceipt(sendReceipt) {
+    const conversation = selectedConversation.value;
+    if (!conversation?.id) {
+        return;
+    }
+
+    const previous = conversation.send_receipt !== false;
+    applySendReceipt(conversation.id, sendReceipt);
+
+    try {
+        await window.axios.patch(
+            route('messenger.receipt', conversation.id),
+            { send_receipt: sendReceipt },
+            { headers: jsonRequestHeaders },
+        );
+    } catch {
+        applySendReceipt(conversation.id, previous);
+    }
+}
+
+async function onSaleFinished({ clientId, ok, message, warning, sendReceipt }) {
+    if (typeof sendReceipt === 'boolean' && selectedConversation.value) {
+        applySendReceipt(selectedConversation.value.id, sendReceipt);
+    }
+
     if (ok) {
-        localMessages.value = localMessages.value.filter((item) => item.id !== clientId);
+        if (clientId) {
+            localMessages.value = localMessages.value.filter((item) => item.id !== clientId);
+        }
         sendError.value = '';
         if (warning) {
             showChatToast(warning, 'success');
@@ -2089,7 +2126,11 @@ async function onSaleFinished({ clientId, ok, message, warning }) {
     setSendError(message || t('messenger.err.saleCreate'));
 }
 
-async function onManualSaleFinished({ ok, message, warning }) {
+async function onManualSaleFinished({ ok, message, warning, sendReceipt }) {
+    if (typeof sendReceipt === 'boolean' && selectedConversation.value) {
+        applySendReceipt(selectedConversation.value.id, sendReceipt);
+    }
+
     if (ok) {
         sendError.value = '';
         if (warning) {
@@ -2164,7 +2205,7 @@ async function applyQuickReply(reply) {
         return;
     }
 
-    if (reply.type === 'text') {
+    if (reply.type === 'text' || reply.type === 'link') {
         sendForm.body = reply.body || '';
         nextTick(() => messageInput.value?.focus());
 
@@ -2174,7 +2215,9 @@ async function applyQuickReply(reply) {
     const clientId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const previewBody = reply.type === 'audio'
         ? t('messenger.voiceLabel')
-        : (reply.body || t('messenger.imageLabel'));
+        : reply.type === 'file'
+            ? (reply.attachment_name || reply.body || t('quickReplies.fileTemplate'))
+            : (reply.body || t('messenger.imageLabel'));
 
     localMessages.value = [
         ...localMessages.value,
@@ -2232,6 +2275,14 @@ function quickReplyPreview(reply) {
 
     if (reply.type === 'audio') {
         return reply.body || t('messenger.voiceLabel');
+    }
+
+    if (reply.type === 'file') {
+        return reply.attachment_name || reply.body || t('quickReplies.fileTemplate');
+    }
+
+    if (reply.type === 'link') {
+        return reply.body || t('quickReplies.linkTemplate');
     }
 
     return reply.body || t('messenger.imageLabel');
@@ -4035,6 +4086,16 @@ function scrollToBottom(smooth = false) {
                         </button>
                     </div>
 
+                    <label class="flex shrink-0 cursor-pointer items-center gap-2 border-b border-[#d1d7db] bg-[#f7f8fa] px-2.5 py-1.5 text-xs text-[#667781] sm:px-4">
+                        <input
+                            type="checkbox"
+                            class="rounded border-slate-300 text-[#00a884] focus:ring-[#00a884]"
+                            :checked="selectedConversation.send_receipt === false"
+                            @change="saveSendReceipt(!$event.target.checked)"
+                        >
+                        {{ t('messenger.sell.skipReceipt') }}
+                    </label>
+
                     <div
                         v-if="canReassignChats"
                         class="flex shrink-0 items-center gap-2 border-b border-[#d1d7db] bg-[#f7f8fa] px-2.5 py-1.5 sm:px-4"
@@ -5083,6 +5144,8 @@ function scrollToBottom(smooth = false) {
             v-if="selectedConversation && !shopConnected"
             :show="sellModalOpen"
             :submit-url="route('shop-sales.store-manual', selectedConversation.id)"
+            :send-receipt="selectedConversation.send_receipt !== false"
+            @update:send-receipt="saveSendReceipt"
             @close="sellModalOpen = false"
             @finished="onManualSaleFinished"
         />
@@ -5097,6 +5160,8 @@ function scrollToBottom(smooth = false) {
             :submit-url="route('shop-sales.store', selectedConversation.id)"
             :quote-url="route('shop-sales.quote', selectedConversation.id)"
             :draft-url="route('shop-sales.draft.show', selectedConversation.id)"
+            :send-receipt="selectedConversation.send_receipt !== false"
+            @update:send-receipt="saveSendReceipt"
             @close="sellModalOpen = false"
             @sale-pending="onSalePending"
             @sale-finished="onSaleFinished"

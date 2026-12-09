@@ -472,6 +472,7 @@
       "draft": "Черновик",
       "calculate": "Посчитать",
       "sellBtn": "Продать",
+      "skipReceipt": "Не отправлять чек",
       "errCatalog": "Не удалось загрузить каталог",
       "errDraft": "Не удалось сохранить черновик",
       "errPay": "Сумма оплаты должна равняться итоговой сумме",
@@ -604,7 +605,9 @@
     "type": {
       "text": "Текст",
       "voice": "Голос",
-      "image": "Картинка"
+      "image": "Картинка",
+      "file": "Файл",
+      "link": "Ссылка"
     },
     "searchPh": "Поиск по названию или тексту...",
     "excelSample": "Образец Excel",
@@ -627,6 +630,13 @@
     "title": "Быстрые ответы",
     "audioFile": "Аудиофайл (M4A, MP3, WAV)",
     "imageFile": "Изображение (JPG, PNG, WEBP)",
+    "fileLabel": "Документ (PDF, Word, Excel и другие)",
+    "newFileOptional": "Новый документ (необязательно)",
+    "link": "Ссылка",
+    "linkPh": "https://",
+    "insertLink": "Вставить ссылку",
+    "fileTemplate": "Документ",
+    "linkTemplate": "Ссылка",
     "newAudioOptional": "Новый аудиофайл (необязательно)",
     "newImageOptional": "Новое изображение (необязательно)",
     "voiceTemplate": "Голосовой шаблон",
