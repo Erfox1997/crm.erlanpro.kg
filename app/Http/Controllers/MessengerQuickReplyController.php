@@ -162,8 +162,8 @@ class MessengerQuickReplyController extends Controller
             return back()->withErrors(['body' => __('Укажите текст шаблона.')]);
         }
 
-        if ($type === 'link' && ! $this->isHttpUrl((string) ($validated['body'] ?? ''))) {
-            return back()->withErrors(['body' => __('Укажите ссылку, начиная с http:// или https://.')]);
+        if ($type === 'link' && ! $this->containsLink((string) ($validated['body'] ?? ''))) {
+            return back()->withErrors(['body' => __('Напишите текст и ссылку, например: Наш сайт: erfox.ru')]);
         }
 
         if (in_array($type, ['audio', 'image', 'file'], true) && ! $request->hasFile('attachment')) {
@@ -301,8 +301,8 @@ class MessengerQuickReplyController extends Controller
             return back()->withErrors(['body' => __('Укажите текст шаблона.')]);
         }
 
-        if ($type === 'link' && ! $this->isHttpUrl((string) ($validated['body'] ?? ''))) {
-            return back()->withErrors(['body' => __('Укажите ссылку, начиная с http:// или https://.')]);
+        if ($type === 'link' && ! $this->containsLink((string) ($validated['body'] ?? ''))) {
+            return back()->withErrors(['body' => __('Напишите текст и ссылку, например: Наш сайт: erfox.ru')]);
         }
 
         if (in_array($type, ['audio', 'image', 'file'], true)
@@ -461,13 +461,17 @@ class MessengerQuickReplyController extends Controller
         ];
     }
 
-    protected function isHttpUrl(string $value): bool
+    protected function containsLink(string $value): bool
     {
-        $url = trim($value);
+        $text = trim($value);
+        if ($text === '') {
+            return false;
+        }
 
-        return $url !== ''
-            && preg_match('#^https?://#i', $url) === 1
-            && filter_var($url, FILTER_VALIDATE_URL) !== false;
+        return preg_match(
+            '~(?:https?://|www\.)\S+|(?<![\w@])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?:/\S*)?~iu',
+            $text,
+        ) === 1;
     }
 
     protected function deleteAttachment(MessengerQuickReply $quickReply): void

@@ -1141,13 +1141,13 @@ function deleteItem(item) {
                         for="create-link"
                         :value="t('quickReplies.link')"
                     />
-                    <input
+                    <textarea
                         id="create-link"
                         v-model="createForm.body"
-                        type="url"
+                        rows="4"
                         class="mt-1 block w-full rounded-xl border-slate-300 shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
                         :placeholder="t('quickReplies.linkPh')"
-                    >
+                    ></textarea>
                     <InputError
                         class="mt-1"
                         :message="createForm.errors.body"
@@ -1322,12 +1322,12 @@ function deleteItem(item) {
 
                 <div v-else-if="editForm.type === 'link'">
                     <InputLabel :value="t('quickReplies.link')" />
-                    <input
+                    <textarea
                         v-model="editForm.body"
-                        type="url"
+                        rows="4"
                         class="mt-1 block w-full rounded-xl border-slate-300 shadow-sm focus:border-indigo-400 focus:ring-indigo-400"
                         :placeholder="t('quickReplies.linkPh')"
-                    >
+                    ></textarea>
                     <InputError
                         class="mt-1"
                         :message="editForm.errors.body"
