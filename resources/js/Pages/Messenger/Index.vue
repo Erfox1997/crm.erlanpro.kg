@@ -3930,13 +3930,6 @@ function scrollToBottom(smooth = false) {
                                         </span>
                                     </p>
                                 </div>
-                                <p
-                                    v-if="canReassignChats"
-                                    class="mt-0.5 truncate text-[12px] font-medium text-[#008069]"
-                                    :title="t('messenger.manager')"
-                                >
-                                    {{ conversation.assigned_user_name || t('messenger.unassigned') }}
-                                </p>
                             </div>
                         </button>
 
@@ -4084,38 +4077,6 @@ function scrollToBottom(smooth = false) {
                             </svg>
 <span class="hidden sm:inline">{{ t('messenger.task') }}</span>
                         </button>
-                    </div>
-
-                    <label class="flex shrink-0 cursor-pointer items-center gap-2 border-b border-[#d1d7db] bg-[#f7f8fa] px-2.5 py-1.5 text-xs text-[#667781] sm:px-4">
-                        <input
-                            type="checkbox"
-                            class="rounded border-slate-300 text-[#00a884] focus:ring-[#00a884]"
-                            :checked="selectedConversation.send_receipt === false"
-                            @change="saveSendReceipt(!$event.target.checked)"
-                        >
-                        {{ t('messenger.sell.skipReceipt') }}
-                    </label>
-
-                    <div
-                        v-if="canReassignChats"
-                        class="flex shrink-0 items-center gap-2 border-b border-[#d1d7db] bg-[#f7f8fa] px-2.5 py-1.5 sm:px-4"
-                    >
-                        <span class="shrink-0 text-xs text-[#667781]">{{ t('messenger.manager') }}</span>
-                        <select
-                            v-model="transferUserId"
-                            class="min-w-0 flex-1 rounded-md border-[#d1d7db] bg-white py-1 pl-2 pr-7 text-xs font-medium text-[#111b21] shadow-sm focus:border-[#00a884] focus:ring-[#00a884] disabled:opacity-60"
-                            :disabled="transferring || transferOptions.length === 0"
-                            @change="transferConversation"
-                        >
-                            <option value="" disabled>{{ t('messenger.unassigned') }}</option>
-                            <option
-                                v-for="manager in transferOptions"
-                                :key="manager.id"
-                                :value="String(manager.id)"
-                            >
-                                {{ manager.name }}
-                            </option>
-                        </select>
                     </div>
 
                     <div
@@ -5001,6 +4962,29 @@ function scrollToBottom(smooth = false) {
                 </div>
 
                 <div class="px-5 py-4">
+                    <div class="mb-4">
+                        <p class="mb-1.5 text-[13px] font-medium text-[#54656f]">{{ t('messenger.manager') }}</p>
+                        <select
+                            v-if="canReassignChats"
+                            v-model="transferUserId"
+                            class="block w-full rounded-xl border-[#d1d7db] bg-white px-3.5 py-2.5 text-[15px] text-[#111b21] shadow-sm focus:border-[#00a884] focus:ring-[#00a884] disabled:opacity-60"
+                            :disabled="transferring || transferOptions.length === 0"
+                            @change="transferConversation"
+                        >
+                            <option value="" disabled>{{ t('messenger.unassigned') }}</option>
+                            <option
+                                v-for="manager in transferOptions"
+                                :key="manager.id"
+                                :value="String(manager.id)"
+                            >
+                                {{ manager.name }}
+                            </option>
+                        </select>
+                        <p v-else class="text-[15px] text-[#111b21]">
+                            {{ selectedConversation?.assigned_user_name || t('messenger.unassigned') }}
+                        </p>
+                    </div>
+
                     <div
                         v-if="clientFieldDefinitions.length === 0"
                         class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
