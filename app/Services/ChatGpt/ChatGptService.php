@@ -127,6 +127,169 @@ class ChatGptService
         return self::PREFERRED_MODELS;
     }
 
+    /**
+     * Read a price-list or invoice photo into quote lines.
+     *
+     * @return list<array{name: string, unit: string, qty: float, price: float}>
+     */
+    public function extractQuoteItems(CompanyIntegration $integration, string $binary, string $mimeType): array
+    {
+        if ($binary === '') {
+            throw new RuntimeException(__('Не удалось прочитать фото.'));
+        }
+
+        $available = $this->listChatModelIds((string) $integration->api_token);
+        $configured = (string) ($integration->metadata['model'] ?? '');
+        $model = $this->resolveVisionModel($available, $configured);
+
+        $dataUrl = 'data:'.$mimeType.';base64,'.base64_encode($binary);
+        $prompt = implode("\n", [
+            'На фото складская накладная, прайс или список товаров.',
+            'Верни только JSON без пояснений: {"items":[{"name":"","unit":"шт.","qty":1,"price":0}]}',
+            'name — наименование как на фото.',
+            'unit — единица измерения, если её нет, поставь "шт.".',
+            'qty — количество числом. Строки с количеством 0 не включай.',
+            'price — цена за единицу числом, без валюты и пробелов.',
+            'Не придумывай строки, которых нет на фото.',
+        ]);
+
+        $content = $this->completeVision($integration, $model, $prompt, $dataUrl);
+        $decoded = $this->decodeJsonObject($content);
+        $rows = $decoded['items'] ?? null;
+
+        if (! is_array($rows)) {
+            throw new RuntimeException(__('Не удалось разобрать товары на фото.'));
+        }
+
+        $items = [];
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $name = trim((string) ($row['name'] ?? ''));
+            $qty = (float) str_replace(',', '.', (string) ($row['qty'] ?? 0));
+            $price = (float) str_replace([' ', ','], ['', '.'], (string) ($row['price'] ?? 0));
+
+            if ($name === '' || $qty <= 0) {
+                continue;
+            }
+
+            $items[] = [
+                'name' => $name,
+                'unit' => trim((string) ($row['unit'] ?? '')) ?: 'шт.',
+                'qty' => $qty,
+                'price' => max(0, $price),
+            ];
+        }
+
+        if ($items === []) {
+            throw new RuntimeException(__('На фото не нашлось строк с количеством.'));
+        }
+
+        return array_slice($items, 0, 80);
+    }
+
+    protected function resolveVisionModel(array $available, string $configured): string
+    {
+        $lookup = array_fill_keys($available, true);
+        $preferred = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo'];
+
+        if ($configured !== '' && isset($lookup[$configured]) && $this->supportsVision($configured)) {
+            return $configured;
+        }
+
+        foreach ($preferred as $candidate) {
+            if (isset($lookup[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        foreach ($available as $candidate) {
+            if ($this->supportsVision($candidate)) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException(__('У ключа OpenAI нет модели, которая читает фото. В «Интеграции» выберите gpt-4.1 или gpt-4o.'));
+    }
+
+    protected function supportsVision(string $model): bool
+    {
+        $model = strtolower($model);
+
+        return str_contains($model, 'gpt-4.1')
+            || str_contains($model, 'gpt-4o')
+            || str_contains($model, 'gpt-4-turbo')
+            || str_contains($model, 'gpt-5');
+    }
+
+    protected function completeVision(
+        CompanyIntegration $integration,
+        string $model,
+        string $prompt,
+        string $dataUrl,
+    ): string {
+        try {
+            $response = Http::acceptJson()
+                ->timeout(90)
+                ->withToken((string) $integration->api_token)
+                ->post($this->baseUrl().'/chat/completions', [
+                    'model' => $model,
+                    'temperature' => 0,
+                    'messages' => [[
+                        'role' => 'user',
+                        'content' => [
+                            ['type' => 'text', 'text' => $prompt],
+                            ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]],
+                        ],
+                    ]],
+                ]);
+        } catch (RequestException $e) {
+            throw new RuntimeException(__('Не удалось связаться с OpenAI: :msg', [
+                'msg' => $e->getMessage(),
+            ]));
+        }
+
+        if ($response->failed()) {
+            $message = $response->json('error.message')
+                ?? __('OpenAI вернул ошибку (HTTP :status).', ['status' => $response->status()]);
+
+            throw new RuntimeException((string) $message);
+        }
+
+        $content = trim((string) data_get($response->json(), 'choices.0.message.content', ''));
+        if ($content === '') {
+            throw new RuntimeException(__('OpenAI не вернул текст.'));
+        }
+
+        return $content;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function decodeJsonObject(string $content): array
+    {
+        $content = trim($content);
+        $content = preg_replace('/^```(?:json)?\s*/i', '', $content) ?? $content;
+        $content = preg_replace('/\s*```$/', '', $content) ?? $content;
+        $start = strpos($content, '{');
+        $end = strrpos($content, '}');
+
+        if ($start === false || $end === false || $end <= $start) {
+            throw new RuntimeException(__('Не удалось разобрать товары на фото.'));
+        }
+
+        $decoded = json_decode(substr($content, $start, $end - $start + 1), true);
+
+        if (! is_array($decoded)) {
+            throw new RuntimeException(__('Не удалось разобрать товары на фото.'));
+        }
+
+        return $decoded;
+    }
+
     protected function complete(CompanyIntegration $integration, string $model, string $text): string
     {
         try {

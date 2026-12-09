@@ -134,6 +134,9 @@ const transferring = ref(false);
 const slashActiveIndex = ref(0);
 const messageInput = ref(null);
 const imageInput = ref(null);
+const cameraInput = ref(null);
+const fileInput = ref(null);
+const attachedFileName = ref('');
 const sendError = ref('');
 const messageMenuId = ref(null);
 const messageMenuPlacement = ref('below');
@@ -226,6 +229,7 @@ const sendForm = useForm({
     body: '',
     audio: null,
     image: null,
+    file: null,
 });
 
 const imagePreviewUrl = ref(null);
@@ -2325,8 +2329,9 @@ async function sendMessage() {
     const typedBody = sendForm.body.trim();
     const body = buildSendBodyWithReply(typedBody);
     const imageFile = sendForm.image;
+    const documentFile = sendForm.file;
 
-    if (!body && !imageFile) {
+    if (!body && !imageFile && !documentFile) {
         return;
     }
 
@@ -2339,7 +2344,14 @@ async function sendMessage() {
             name: imageFile.name || 'image.jpg',
             mime_type: imageFile.type || 'image/jpeg',
         }]
-        : [];
+        : (documentFile
+            ? [{
+                type: 'file',
+                url: '',
+                name: documentFile.name || 'file',
+                mime_type: documentFile.type || 'application/octet-stream',
+            }]
+            : []);
 
     localMessages.value = [
         ...localMessages.value,
@@ -2361,9 +2373,18 @@ async function sendMessage() {
     formData.append('body', body);
     if (imageFile) {
         formData.append('image', imageFile);
+    } else if (documentFile) {
+        formData.append('file', documentFile);
     }
 
-    sendForm.reset('body', 'audio', 'image');
+    sendForm.reset('body', 'audio', 'image', 'file');
+    attachedFileName.value = '';
+    if (fileInput.value) {
+        fileInput.value.value = '';
+    }
+    if (cameraInput.value) {
+        cameraInput.value.value = '';
+    }
     replyToMessage.value = null;
     messageMenuId.value = null;
     imagePreviewUrl.value = null;
@@ -2376,7 +2397,7 @@ async function sendMessage() {
     scrollToBottom(true);
     touchConversationAfterSend(
         { id: selectedConversation.value.id, last_message_at: new Date().toISOString() },
-        body || t('messenger.imageLabel'),
+        body || (documentFile ? (documentFile.name || t('messenger.file')) : t('messenger.imageLabel')),
     );
 
     try {
@@ -2450,6 +2471,7 @@ function onImageSelected(event) {
         return;
     }
 
+    clearAttachedFile();
     clearImagePreview();
     sendForm.image = file;
     imagePreviewUrl.value = URL.createObjectURL(file);
@@ -2466,6 +2488,32 @@ function clearImagePreview() {
     if (imageInput.value) {
         imageInput.value.value = '';
     }
+}
+
+function clearAttachedFile() {
+    sendForm.file = null;
+    attachedFileName.value = '';
+
+    if (fileInput.value) {
+        fileInput.value.value = '';
+    }
+}
+
+function onFileSelected(event) {
+    const file = event.target.files?.[0] ?? null;
+
+    if (!file) {
+        return;
+    }
+
+    if (String(file.type || '').startsWith('image/')) {
+        onImageSelected(event);
+        return;
+    }
+
+    clearImagePreview();
+    sendForm.file = file;
+    attachedFileName.value = file.name || 'file';
 }
 
 function openImageLightbox(url) {
@@ -4397,6 +4445,24 @@ function scrollToBottom(smooth = false) {
                             </button>
                         </div>
 
+                        <div
+                            v-if="attachedFileName"
+                            class="mb-2 flex items-center gap-3 rounded-lg bg-white px-3 py-2 shadow-sm"
+                        >
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-sm text-[#111b21]">{{ attachedFileName }}</p>
+                                <p class="text-xs text-[#667781]">{{ t('messenger.willSendAsFile') }}</p>
+                            </div>
+                            <button
+                                type="button"
+                                class="rounded-full p-2 text-[#667781] hover:bg-[#f0f2f5]"
+                                :title="t('messenger.remove')"
+                                @click="clearAttachedFile"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
                         <div class="relative flex items-end gap-2">
                             <input
                                 ref="imageInput"
@@ -4404,6 +4470,20 @@ function scrollToBottom(smooth = false) {
                                 accept="image/jpeg,image/png,image/webp,image/gif"
                                 class="hidden"
                                 @change="onImageSelected"
+                            >
+                            <input
+                                ref="cameraInput"
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                class="hidden"
+                                @change="onImageSelected"
+                            >
+                            <input
+                                ref="fileInput"
+                                type="file"
+                                class="hidden"
+                                @change="onFileSelected"
                             >
 
                             <div class="relative min-w-0 flex-1">
@@ -4525,6 +4605,32 @@ function scrollToBottom(smooth = false) {
                                                     </svg>
                                                 </span>
                                                 <span>{{ t('messenger.attachImage') }}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] text-[#111b21] transition hover:bg-[#f0f2f5]"
+                                                @click="closeComposerAttachMenu(); cameraInput?.click()"
+                                            >
+                                                <span class="flex h-9 w-9 items-center justify-center rounded-full bg-[#e53935] text-white">
+                                                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h2l1.2-2h5.6L15 7h2a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                                        <circle cx="12" cy="13" r="3" />
+                                                    </svg>
+                                                </span>
+                                                <span>{{ t('messenger.attachCamera') }}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] text-[#111b21] transition hover:bg-[#f0f2f5]"
+                                                @click="closeComposerAttachMenu(); fileInput?.click()"
+                                            >
+                                                <span class="flex h-9 w-9 items-center justify-center rounded-full bg-[#5b6b7a] text-white">
+                                                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" />
+                                                        <path stroke-linecap="round" d="M14 3v5h5" />
+                                                    </svg>
+                                                </span>
+                                                <span>{{ t('messenger.attachFile') }}</span>
                                             </button>
                                             <button
                                                 v-if="chatGptConnected"

@@ -477,6 +477,44 @@ class MetaAttachmentService
         return Storage::disk('public')->url('messenger/outbound/'.$filename);
     }
 
+    public function publishTemporaryFileForSend(string $filePath, string $originalName): string
+    {
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        $allowed = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'zip', 'rar', '7z', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'webp', 'gif'];
+        if (! in_array($extension, $allowed, true)) {
+            $extension = 'bin';
+        }
+
+        $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', pathinfo($originalName, PATHINFO_FILENAME)) ?: 'file';
+        $filename = uniqid('file_', true).'_'.$safeName.'.'.$extension;
+
+        Storage::disk('public')->putFileAs(
+            'messenger/outbound',
+            new File($filePath),
+            $filename,
+        );
+
+        return route('wappi.outbound-media', ['filename' => $filename]);
+    }
+
+    public function storeSentFileCopy(int $companyId, string $filePath, string $originalName): string
+    {
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        if ($extension === '' || strlen($extension) > 8) {
+            $extension = 'bin';
+        }
+
+        $filename = uniqid('file_', true).'_sent.'.$extension;
+
+        Storage::disk('public')->putFileAs(
+            'messenger/sent/'.$companyId,
+            new File($filePath),
+            $filename,
+        );
+
+        return 'public/messenger/sent/'.$companyId.'/'.$filename;
+    }
+
     public function publishTemporaryAudioForSend(string $filePath, string $originalName): string
     {
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));

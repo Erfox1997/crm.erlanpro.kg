@@ -81,6 +81,9 @@ class AuthenticatedSessionController extends Controller
             'positions' => 'positions.index',
             'employees' => 'employees.index',
             'chat-distribution' => 'chat-distribution.index',
+            'proposals' => 'proposals.index',
+            'expenses' => 'expenses.index',
+            'managers-report' => 'shop-sales.report',
         ];
 
         foreach (CrmPageCatalog::allowedPagesFor($user) as $pageKey) {

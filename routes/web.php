@@ -13,6 +13,8 @@ use App\Support\PlatformLegalDetails;
 use App\Http\Controllers\BroadcastController;
 use App\Http\Controllers\ChatDistributionController;
 use App\Http\Controllers\ClientFieldDefinitionController;
+use App\Http\Controllers\CommercialProposalController;
+use App\Http\Controllers\CompanyExpenseController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\CommentsController;
 use App\Http\Controllers\DashboardController;
@@ -209,6 +211,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/comments/sync', [CommentsController::class, 'sync'])->name('comments.sync');
     Route::post('/comments/{comment}/reply', [CommentsController::class, 'reply'])->name('comments.reply');
     Route::get('/client-fields', [ClientFieldDefinitionController::class, 'index'])->name('client-fields.index');
+    Route::get('/client-fields/export', [ClientFieldDefinitionController::class, 'export'])->name('client-fields.export');
     Route::post('/client-fields', [ClientFieldDefinitionController::class, 'store'])->name('client-fields.store');
     Route::post('/client-fields/batch', [ClientFieldDefinitionController::class, 'storeBatch'])->name('client-fields.store-batch');
     Route::put('/client-fields/{clientFieldDefinition}', [ClientFieldDefinitionController::class, 'update'])->name('client-fields.update');
@@ -304,6 +307,12 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
     Route::get('/chat-distribution', [ChatDistributionController::class, 'index'])->name('chat-distribution.index');
+    Route::get('/proposals', [CommercialProposalController::class, 'index'])->name('proposals.index');
+    Route::put('/proposals/profile', [CommercialProposalController::class, 'updateProfile'])->name('proposals.profile');
+    Route::post('/proposals', [CommercialProposalController::class, 'store'])->name('proposals.store');
+    Route::get('/expenses', [CompanyExpenseController::class, 'index'])->name('expenses.index');
+    Route::post('/expenses', [CompanyExpenseController::class, 'store'])->name('expenses.store');
+    Route::delete('/expenses/{expense}', [CompanyExpenseController::class, 'destroy'])->name('expenses.destroy');
     Route::put('/chat-distribution', [ChatDistributionController::class, 'update'])->name('chat-distribution.update');
 
     Route::get('/deals', function (Request $request) {

@@ -260,13 +260,21 @@ function typeLabel(type) {
 
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
-                    <button
-                        type="button"
-                        class="inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
-                        @click="openCreateModal"
-                    >
-                        {{ t('clientFields.addFields') }}
-                    </button>
+                    <div class="flex shrink-0 flex-wrap gap-2">
+                        <a
+                            :href="route('client-fields.export')"
+                            class="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+                        >
+                            {{ t('clientFields.downloadClients') }}
+                        </a>
+                        <button
+                            type="button"
+                            class="inline-flex items-center justify-center rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
+                            @click="openCreateModal"
+                        >
+                            {{ t('clientFields.addFields') }}
+                        </button>
+                    </div>
                 </div>
 
                 <div class="mt-5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">

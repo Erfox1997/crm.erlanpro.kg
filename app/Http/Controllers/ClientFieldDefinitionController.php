@@ -2,12 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Client;
 use App\Models\ClientFieldDefinition;
 use App\Services\Client\ClientFieldService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ClientFieldDefinitionController extends Controller
 {
@@ -243,5 +251,130 @@ class ClientFieldDefinitionController extends Controller
         $clientFieldDefinition->delete();
 
         return back()->with('success', __('Поле удалено.'));
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $companyId = (int) $request->user()->company_id;
+        $this->clientFields->ensureDefaultFields($companyId);
+
+        $fields = ClientFieldDefinition::query()
+            ->where('company_id', $companyId)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        $clients = Client::query()
+            ->where('company_id', $companyId)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
+
+        $headers = ['Имя', 'Телефон', 'Почта', 'Заметки'];
+        foreach ($fields as $field) {
+            $headers[] = $field->label;
+        }
+        $headers[] = 'Добавлен';
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Клиенты');
+        $sheet->fromArray($headers, null, 'A1');
+
+        $lastColumn = $sheet->getHighestColumn();
+        $sheet->getStyle('A1:'.$lastColumn.'1')->applyFromArray([
+            'font' => [
+                'bold' => true,
+                'color' => ['rgb' => 'FFFFFF'],
+                'size' => 12,
+            ],
+            'fill' => [
+                'fillType' => Fill::FILL_SOLID,
+                'startColor' => ['rgb' => '2F6BFF'],
+            ],
+            'alignment' => [
+                'horizontal' => Alignment::HORIZONTAL_LEFT,
+                'vertical' => Alignment::VERTICAL_CENTER,
+            ],
+        ]);
+        $sheet->getRowDimension(1)->setRowHeight(24);
+        $sheet->freezePane('A2');
+
+        $rowNumber = 2;
+        foreach ($clients as $client) {
+            $custom = is_array($client->custom_fields) ? $client->custom_fields : [];
+            $values = [
+                (string) ($client->name ?? ''),
+                (string) ($client->phone ?? ''),
+                (string) ($client->email ?? ''),
+                (string) ($client->notes ?? ''),
+            ];
+
+            foreach ($fields as $field) {
+                $value = $custom[$field->key] ?? '';
+                if (is_array($value)) {
+                    $value = implode(', ', $value);
+                }
+                $values[] = (string) $value;
+            }
+
+            $values[] = $client->created_at?->format('d.m.Y') ?? '';
+
+            $column = 'A';
+            foreach ($values as $index => $value) {
+                $cell = $column.$rowNumber;
+                if ($index === 1) {
+                    $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                } else {
+                    $sheet->setCellValue($cell, $value);
+                }
+                $column++;
+            }
+
+            if ($rowNumber % 2 === 0) {
+                $sheet->getStyle('A'.$rowNumber.':'.$lastColumn.$rowNumber)->applyFromArray([
+                    'fill' => [
+                        'fillType' => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => 'F3F6FB'],
+                    ],
+                ]);
+            }
+
+            $rowNumber++;
+        }
+
+        $lastRow = max(1, $rowNumber - 1);
+        $sheet->getStyle('A1:'.$lastColumn.$lastRow)->applyFromArray([
+            'borders' => [
+                'allBorders' => [
+                    'borderStyle' => Border::BORDER_THIN,
+                    'color' => ['rgb' => 'E2E8F0'],
+                ],
+            ],
+            'alignment' => [
+                'vertical' => Alignment::VERTICAL_CENTER,
+                'wrapText' => true,
+            ],
+        ]);
+        $sheet->setAutoFilter('A1:'.$lastColumn.$lastRow);
+
+        $widths = [28, 18, 28, 36];
+        foreach ($fields as $field) {
+            $widths[] = max(16, min(32, mb_strlen($field->label) + 4));
+        }
+        $widths[] = 14;
+
+        foreach ($widths as $index => $width) {
+            $sheet->getColumnDimensionByColumn($index + 1)->setWidth($width);
+        }
+
+        $filename = 'clients-'.now()->format('Y-m-d').'.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 }

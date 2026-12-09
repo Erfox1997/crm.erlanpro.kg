@@ -899,15 +899,21 @@ class MessengerController extends Controller
             'body' => 'nullable|string|max:2000',
             'audio' => 'nullable|file|max:16384',
             'image' => 'nullable|file|mimes:jpeg,jpg,png,webp,gif|max:16384',
+            'file' => 'nullable|file|max:16384',
         ]);
 
         if (! $request->hasFile('audio')
             && ! $request->hasFile('image')
+            && ! $request->hasFile('file')
             && trim((string) ($validated['body'] ?? '')) === '') {
             return $this->messengerSendError(
                 $request,
-                __('Введите текст, прикрепите изображение или запишите голосовое сообщение.'),
+                __('Введите текст, прикрепите файл или запишите голосовое сообщение.'),
             );
+        }
+
+        if ($request->hasFile('file') && $this->blockedAttachmentExtension($request->file('file')->getClientOriginalName())) {
+            return $this->messengerSendError($request, __('Этот тип файла отправить нельзя.'));
         }
 
         try {
@@ -922,6 +928,8 @@ class MessengerController extends Controller
 
                 if ($request->hasFile('image')) {
                     $sentMessage = $this->sendImage($this->wappi, $integration, $conversation, $request->file('image'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('file')) {
+                    $sentMessage = $this->sendDocument($this->wappi, $integration, $conversation, $request->file('file'), (string) ($validated['body'] ?? ''));
                 } elseif ($request->hasFile('audio')) {
                     $audio = $request->file('audio');
                     $path = $audio->getRealPath();
@@ -948,6 +956,8 @@ class MessengerController extends Controller
 
                 if ($request->hasFile('image')) {
                     $sentMessage = $this->sendImage($this->facebook, $integration, $conversation, $request->file('image'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('file')) {
+                    return $this->messengerSendError($request, __('В Facebook можно отправить только фото.'));
                 } elseif ($request->hasFile('audio')) {
                     $sentMessage = $this->sendAudio($this->facebook, $integration, $conversation, $request->file('audio'));
                 } else {
@@ -961,6 +971,8 @@ class MessengerController extends Controller
 
                 if ($request->hasFile('image')) {
                     $sentMessage = $this->sendImage($this->instagram, $integration, $conversation, $request->file('image'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('file')) {
+                    return $this->messengerSendError($request, __('В Instagram можно отправить только фото.'));
                 } elseif ($request->hasFile('audio')) {
                     $sentMessage = $this->sendAudio($this->instagram, $integration, $conversation, $request->file('audio'));
                 } else {
@@ -974,6 +986,8 @@ class MessengerController extends Controller
 
                 if ($request->hasFile('image')) {
                     $sentMessage = $this->sendImage($this->telegram, $integration, $conversation, $request->file('image'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('file')) {
+                    $sentMessage = $this->sendDocument($this->telegram, $integration, $conversation, $request->file('file'), (string) ($validated['body'] ?? ''));
                 } elseif ($request->hasFile('audio')) {
                     $sentMessage = $this->sendTelegramAudio($integration, $conversation, $request->file('audio'));
                 } else {
@@ -1555,6 +1569,47 @@ class MessengerController extends Controller
             $image->getMimeType(),
             $caption !== null && trim($caption) !== '' ? trim($caption) : null,
         );
+    }
+
+    protected function sendDocument(
+        TelegramMessengerService|WappiMessengerService $service,
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        UploadedFile $file,
+        ?string $caption = null,
+    ): MessengerMessage {
+        $path = $file->getRealPath();
+        if (! is_string($path) || $path === '') {
+            throw new \RuntimeException(__('Не удалось прочитать файл.'));
+        }
+
+        $mime = (string) $file->getMimeType();
+        if (str_starts_with($mime, 'image/')) {
+            return $service->sendImageMessage(
+                $integration,
+                $conversation,
+                $path,
+                $file->getClientOriginalName() ?: 'image.jpg',
+                $mime,
+                $caption !== null && trim($caption) !== '' ? trim($caption) : null,
+            );
+        }
+
+        return $service->sendDocumentMessage(
+            $integration,
+            $conversation,
+            $path,
+            $file->getClientOriginalName() ?: 'file',
+            $mime,
+            $caption !== null && trim($caption) !== '' ? trim($caption) : null,
+        );
+    }
+
+    protected function blockedAttachmentExtension(string $name): bool
+    {
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+        return in_array($extension, ['php', 'phtml', 'exe', 'bat', 'cmd', 'js', 'html', 'htm', 'svg', 'msi'], true);
     }
 
     protected function dispatchQuickReply(

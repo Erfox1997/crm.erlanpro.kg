@@ -351,6 +351,56 @@ class WappiMessengerService
         ]);
     }
 
+    public function sendDocumentMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $filePath,
+        string $originalName,
+        ?string $mimeType = null,
+        ?string $caption = null,
+    ): MessengerMessage {
+        if (! is_file($filePath)) {
+            throw new \RuntimeException(__('Не удалось прочитать файл.'));
+        }
+
+        $recipient = $this->recipientFromParticipantId($conversation->participant_id);
+        $mimeType = $mimeType ?: 'application/octet-stream';
+        $publicUrl = $this->metaAttachments->publishTemporaryFileForSend($filePath, $originalName);
+
+        $response = $this->sendImageViaPublicUrl(
+            $integration,
+            $recipient,
+            $publicUrl,
+            $originalName,
+            $mimeType,
+            $caption,
+        );
+
+        $messageId = $this->extractMessageId($response);
+        $storedPath = $this->metaAttachments->storeSentFileCopy(
+            $integration->company_id,
+            $filePath,
+            $originalName,
+        );
+
+        return MessengerMessage::query()->create([
+            'company_id' => $integration->company_id,
+            'messenger_conversation_id' => $conversation->id,
+            'direction' => 'outbound',
+            'external_id' => $messageId !== '' ? $messageId : null,
+            'body' => $caption ?? '',
+            'attachments' => [[
+                'type' => 'file',
+                'url' => '',
+                'name' => $originalName,
+                'mime_type' => $mimeType,
+                'storage_path' => $storedPath,
+            ]],
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+    }
+
     protected function sendImageViaPublicUrl(
         CompanyIntegration $integration,
         string $recipient,

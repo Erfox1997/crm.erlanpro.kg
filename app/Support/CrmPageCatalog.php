@@ -21,6 +21,9 @@ class CrmPageCatalog
             'funnels' => 'Воронки',
             'broadcasts' => 'Рассылка',
             'shop-sales' => 'Продажи магазина',
+            'managers-report' => 'Отчёт по менеджерам',
+            'proposals' => 'Коммерческое предложение',
+            'expenses' => 'Расходы',
             'integrations' => 'Интеграции',
             'tariffs' => 'Тарифы',
             'positions' => 'Должности',
@@ -99,8 +102,20 @@ class CrmPageCatalog
             return 'broadcasts';
         }
 
+        if ($routeName === 'shop-sales.report') {
+            return 'managers-report';
+        }
+
         if (str_starts_with($routeName, 'shop-sales.')) {
             return 'shop-sales';
+        }
+
+        if (str_starts_with($routeName, 'proposals.')) {
+            return 'proposals';
+        }
+
+        if (str_starts_with($routeName, 'expenses.')) {
+            return 'expenses';
         }
 
         if (str_starts_with($routeName, 'integrations.')) {
@@ -152,7 +167,11 @@ class CrmPageCatalog
             return false;
         }
 
-        return $position->allows($pageKey);
+        if ($position->allows($pageKey)) {
+            return true;
+        }
+
+        return $pageKey === 'managers-report' && $position->allows('shop-sales');
     }
 
     /**
@@ -173,6 +192,10 @@ class CrmPageCatalog
         }
 
         $allowed = $position->permissionKeys();
+
+        if (in_array('shop-sales', $allowed, true) && ! in_array('managers-report', $allowed, true)) {
+            $allowed[] = 'managers-report';
+        }
 
         return array_values(array_intersect(self::keys(), $allowed));
     }

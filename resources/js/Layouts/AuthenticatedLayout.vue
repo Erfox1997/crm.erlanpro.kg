@@ -158,7 +158,7 @@ const navGroups = computed(() => {
                     badge: messengerUnreadTotal.value,
                 },
                 {
-                    page: 'shop-sales',
+                    page: 'managers-report',
                     label: t('nav.managersReport'),
                     href: route('shop-sales.report'),
                     active: !!route().current('shop-sales.report'),
@@ -175,6 +175,13 @@ const navGroups = computed(() => {
                     href: route('funnels.index'),
                     active: !!(route().current('funnels.*') || route().current('deals.*')),
                     icon: 'funnel',
+                },
+                {
+                    page: 'proposals',
+                    label: t('nav.proposals'),
+                    href: route('proposals.index'),
+                    active: !!route().current('proposals.*'),
+                    icon: 'doc',
                 },
                 {
                     page: 'client-fields',
@@ -223,6 +230,13 @@ const navGroups = computed(() => {
         {
             label: t('nav.sectionManage'),
             items: [
+                {
+                    page: 'expenses',
+                    label: t('nav.expenses'),
+                    href: route('expenses.index'),
+                    active: !!route().current('expenses.*'),
+                    icon: 'wallet',
+                },
                 {
                     page: 'shop-sales',
                     label: t('nav.shopSales'),

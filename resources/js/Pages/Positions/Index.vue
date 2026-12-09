@@ -239,7 +239,7 @@ function destroyPosition(position) {
                             </button>
                         </div>
                     </div>
-                    <div class="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
+                    <div class="grid max-h-[32rem] grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
                         <label
                             v-for="page in pageOptions"
                             :key="page.key"
@@ -295,7 +295,7 @@ function destroyPosition(position) {
                             </button>
                         </div>
                     </div>
-                    <div class="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
+                    <div class="grid max-h-[32rem] grid-cols-1 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
                         <label
                             v-for="page in pageOptions"
                             :key="page.key"

@@ -578,6 +578,63 @@ class TelegramMessengerService
     /**
      * @param  list<array{type: string, url: string, name: ?string, mime_type: ?string, storage_path?: string}>|null  $attachments
      */
+    public function sendDocumentMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $filePath,
+        string $originalName,
+        ?string $mimeType = null,
+        ?string $caption = null,
+    ): MessengerMessage {
+        if (! is_file($filePath)) {
+            throw new \RuntimeException(__('Не удалось прочитать файл.'));
+        }
+
+        $contents = file_get_contents($filePath);
+        if (! is_string($contents) || $contents === '') {
+            throw new \RuntimeException(__('Не удалось прочитать файл.'));
+        }
+
+        $fields = [
+            'chat_id' => $this->chatIdFromParticipant($conversation->participant_id),
+        ];
+
+        if ($caption !== null && trim($caption) !== '') {
+            $fields['caption'] = trim($caption);
+        }
+
+        $response = $this->api->postWithFile(
+            $integration,
+            'sendDocument',
+            $fields,
+            'document',
+            $contents,
+            $originalName,
+        );
+
+        $this->ensureSuccessfulResponse($response, __('Не удалось отправить файл в Telegram.'));
+
+        $storedPath = $this->metaAttachments->storeSentFileCopy(
+            $integration->company_id,
+            $filePath,
+            $originalName,
+        );
+
+        return $this->createOutboundMessage(
+            $integration,
+            $conversation,
+            $this->extractMessageId($response),
+            $caption ?? '',
+            [[
+                'type' => 'file',
+                'url' => '',
+                'name' => $originalName,
+                'mime_type' => $mimeType ?: 'application/octet-stream',
+                'storage_path' => $storedPath,
+            ]],
+        );
+    }
+
     protected function createOutboundMessage(
         CompanyIntegration $integration,
         MessengerConversation $conversation,
