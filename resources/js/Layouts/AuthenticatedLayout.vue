@@ -550,9 +550,39 @@ onUnmounted(() => {
             </nav>
 
             <div
-                class="relative mt-auto border-t border-slate-100 p-3"
+                class="relative mt-auto shrink-0 border-t border-slate-100 p-3"
                 :class="collapseLabels ? 'md:px-2' : ''"
             >
+                <div
+                    v-if="page.props.company"
+                    class="mb-2 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5"
+                    :class="collapseLabels ? 'md:justify-center md:px-2' : ''"
+                >
+                    <img
+                        v-if="page.props.company.logo_url"
+                        :src="page.props.company.logo_url"
+                        alt=""
+                        class="h-8 w-8 shrink-0 rounded-lg bg-white object-contain"
+                    >
+                    <div v-show="!collapseLabels" class="min-w-0">
+                        <p class="truncate text-sm font-semibold text-slate-800">
+                            {{ page.props.company.name }}
+                        </p>
+                        <p
+                            v-if="subscriptionLine"
+                            class="mt-0.5 truncate text-xs"
+                            :class="subscriptionTextClass"
+                        >
+                            {{ subscriptionLine }}
+                        </p>
+                        <p
+                            v-else-if="page.props.company?.tariff"
+                            class="mt-0.5 text-xs text-slate-500"
+                        >
+                            {{ page.props.company.tariff.name }}
+                        </p>
+                    </div>
+                </div>
                 <InstallAppButton class="mb-2" :collapsed="collapseLabels" />
                 <button
                     v-if="canClearChats"
@@ -582,39 +612,6 @@ onUnmounted(() => {
                     </span>
                 </button>
 
-                <div
-                    v-if="page.props.company"
-                    class="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5"
-                    :class="collapseLabels ? 'md:justify-center md:px-2' : ''"
-                >
-                    <img
-                        v-if="page.props.company.logo_url"
-                        :src="page.props.company.logo_url"
-                        alt=""
-                        class="h-8 w-8 shrink-0 rounded-lg bg-white object-contain"
-                    >
-                    <div v-show="!collapseLabels" class="min-w-0">
-                    <p
-                        class="truncate text-sm font-semibold text-slate-800"
-                    >
-                        {{ page.props.company.name }}
-                    </p>
-                    <p
-                        v-if="subscriptionLine"
-                        class="mt-0.5 truncate text-xs"
-                        :class="[subscriptionTextClass, collapseLabels ? 'md:sr-only' : '']"
-                    >
-                        {{ subscriptionLine }}
-                    </p>
-                    <p
-                        v-else-if="page.props.company?.tariff"
-                        class="mt-0.5 text-xs text-slate-500"
-                        :class="collapseLabels ? 'md:sr-only' : ''"
-                    >
-                        {{ page.props.company.tariff.name }}
-                    </p>
-                    </div>
-                </div>
             </div>
         </aside>
 
@@ -647,6 +644,20 @@ onUnmounted(() => {
                         />
                     </svg>
                 </button>
+
+                <div
+                    v-if="page.props.company?.logo_url"
+                    class="flex min-w-0 items-center gap-2"
+                >
+                    <img
+                        :src="page.props.company.logo_url"
+                        alt=""
+                        class="h-9 w-9 shrink-0 rounded-lg bg-white object-contain ring-1 ring-slate-200"
+                    >
+                    <span class="hidden truncate text-sm font-semibold text-slate-800 sm:inline">
+                        {{ page.props.company.name }}
+                    </span>
+                </div>
 
                 <div class="ml-auto flex items-center gap-1.5">
                     <Link
