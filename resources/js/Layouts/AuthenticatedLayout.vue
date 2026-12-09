@@ -645,20 +645,6 @@ onUnmounted(() => {
                     </svg>
                 </button>
 
-                <div
-                    v-if="page.props.company?.logo_url"
-                    class="flex min-w-0 items-center gap-2"
-                >
-                    <img
-                        :src="page.props.company.logo_url"
-                        alt=""
-                        class="h-9 w-9 shrink-0 rounded-lg bg-white object-contain ring-1 ring-slate-200"
-                    >
-                    <span class="hidden truncate text-sm font-semibold text-slate-800 sm:inline">
-                        {{ page.props.company.name }}
-                    </span>
-                </div>
-
                 <div class="ml-auto flex items-center gap-1.5">
                     <Link
                         v-if="canAccessPage('messenger')"
@@ -693,7 +679,14 @@ onUnmounted(() => {
                                 type="button"
                                 class="inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                             >
+                                <img
+                                    v-if="page.props.company?.logo_url"
+                                    :src="page.props.company.logo_url"
+                                    alt=""
+                                    class="h-8 w-8 shrink-0 rounded-full bg-white object-contain ring-1 ring-slate-200"
+                                >
                                 <span
+                                    v-else
                                     class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2f6bff] text-xs font-bold text-white"
                                 >
                                     {{ userInitials || 'U' }}
