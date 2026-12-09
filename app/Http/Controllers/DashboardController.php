@@ -16,12 +16,10 @@ class DashboardController extends Controller
     public function __invoke(Request $request): Response
     {
         $user = $request->user();
-        $user->loadMissing('company.tariff');
 
         if ($user->is_platform_admin && $user->company_id === null) {
             return Inertia::render('Dashboard', [
                 'isPlatformAdmin' => true,
-                'company' => null,
                 'range' => null,
                 'stats' => null,
                 'salesByDay' => [],
@@ -68,11 +66,6 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard', [
             'isPlatformAdmin' => false,
-            'company' => $user->company ? [
-                'id' => $user->company->id,
-                'name' => $user->company->name,
-                'tariff' => $user->company->tariff?->only(['id', 'name', 'slug']),
-            ] : null,
             'range' => [
                 'days' => $days,
                 'from' => $start->toDateString(),
