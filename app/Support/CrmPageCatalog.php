@@ -18,6 +18,7 @@ class CrmPageCatalog
             'comments' => 'Комментарии',
             'quick-replies' => 'Быстрые ответы',
             'client-fields' => 'Данные клиента',
+            'client-sources' => 'Источники',
             'funnels' => 'Воронки',
             'broadcasts' => 'Рассылка',
             'shop-sales' => 'Продажи магазина',
@@ -83,6 +84,10 @@ class CrmPageCatalog
 
         if (str_starts_with($routeName, 'comments.')) {
             return 'comments';
+        }
+
+        if (str_starts_with($routeName, 'client-sources.')) {
+            return 'client-sources';
         }
 
         if (str_starts_with($routeName, 'client-fields.')) {

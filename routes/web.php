@@ -13,6 +13,7 @@ use App\Support\PlatformLegalDetails;
 use App\Http\Controllers\BroadcastController;
 use App\Http\Controllers\ChatDistributionController;
 use App\Http\Controllers\ClientFieldDefinitionController;
+use App\Http\Controllers\ClientSourceReportController;
 use App\Http\Controllers\CommercialProposalController;
 use App\Http\Controllers\CompanyExpenseController;
 use App\Http\Controllers\ClientController;
@@ -216,6 +217,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/client-fields/batch', [ClientFieldDefinitionController::class, 'storeBatch'])->name('client-fields.store-batch');
     Route::put('/client-fields/{clientFieldDefinition}', [ClientFieldDefinitionController::class, 'update'])->name('client-fields.update');
     Route::delete('/client-fields/{clientFieldDefinition}', [ClientFieldDefinitionController::class, 'destroy'])->name('client-fields.destroy');
+    Route::get('/client-sources', [ClientSourceReportController::class, 'index'])->name('client-sources.index');
     Route::get('/messenger/quick-replies', [MessengerQuickReplyController::class, 'index'])->name('messenger.quick-replies.index');
     Route::post('/messenger/quick-replies', [MessengerQuickReplyController::class, 'store'])->name('messenger.quick-replies.store');
     Route::post('/messenger/quick-replies/import', [MessengerQuickReplyController::class, 'import'])->name('messenger.quick-replies.import');
@@ -311,6 +313,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::get('/proposals', [CommercialProposalController::class, 'index'])->name('proposals.index');
     Route::put('/proposals/profile', [CommercialProposalController::class, 'updateProfile'])->name('proposals.profile');
     Route::post('/proposals', [CommercialProposalController::class, 'store'])->name('proposals.store');
+    Route::put('/proposals/{proposal}', [CommercialProposalController::class, 'update'])->name('proposals.update');
     Route::get('/expenses', [CompanyExpenseController::class, 'index'])->name('expenses.index');
     Route::post('/expenses', [CompanyExpenseController::class, 'store'])->name('expenses.store');
     Route::delete('/expenses/{expense}', [CompanyExpenseController::class, 'destroy'])->name('expenses.destroy');

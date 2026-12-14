@@ -4,7 +4,7 @@ import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 const props = defineProps({
@@ -23,6 +23,18 @@ const props = defineProps({
     chatGptConnected: {
         type: Boolean,
         default: false,
+    },
+    managers: {
+        type: Array,
+        default: () => [],
+    },
+    defaultManagerId: {
+        type: Number,
+        default: null,
+    },
+    today: {
+        type: String,
+        default: '',
     },
     pageTitle: {
         type: String,
@@ -45,10 +57,56 @@ const logoPreview = ref('');
 const photoPreview = ref('');
 const photoName = ref('');
 
+const discountPresets = [0, 5, 7, 10, 12, 15, 20];
+const generateDiscountChoice = ref(0);
+const generateDiscountCustom = ref('');
+const detailDiscountChoice = ref(0);
+const detailDiscountCustom = ref('');
+const detailManagerId = ref('');
+const detailIssuedOn = ref('');
+const savingDetails = ref(false);
+
 const generateForm = useForm({
     counterparty_name: '',
     photo: null,
+    discount_percent: 0,
+    manager_user_id: props.defaultManagerId || '',
+    issued_on: props.today || '',
 });
+
+function resolvePercent(choice, custom) {
+    if (choice === 'custom') {
+        const value = Number(custom);
+
+        return Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
+    }
+
+    return Number(choice) || 0;
+}
+
+function discountItems(items, percent) {
+    const factor = (100 - Math.min(100, Math.max(0, Number(percent) || 0))) / 100;
+
+    return (items || []).map((item) => {
+        const price = Math.round(Number(item.price) * factor * 100) / 100;
+        const qty = Number(item.qty) || 0;
+
+        return {
+            ...item,
+            price,
+            sum: Math.round(price * qty * 100) / 100,
+        };
+    });
+}
+
+function formatIsoDate(iso) {
+    const parts = String(iso || '').split('-');
+    if (parts.length !== 3) {
+        return iso || '';
+    }
+
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
 
 const selected = computed(() => (
     props.proposals.find((item) => item.id === selectedId.value) || props.proposals[0] || null
@@ -59,6 +117,33 @@ watch(() => props.openId, (id) => {
         selectedId.value = id;
     }
 });
+
+watch(selected, (proposal) => {
+    if (!proposal) {
+        return;
+    }
+
+    const percent = Number(proposal.discount_percent) || 0;
+    if (discountPresets.includes(percent)) {
+        detailDiscountChoice.value = percent;
+        detailDiscountCustom.value = '';
+    } else {
+        detailDiscountChoice.value = 'custom';
+        detailDiscountCustom.value = String(percent);
+    }
+    detailManagerId.value = proposal.manager_user_id ? String(proposal.manager_user_id) : '';
+    detailIssuedOn.value = proposal.issued_on || '';
+}, { immediate: true });
+
+const sheetPercent = computed(() => resolvePercent(detailDiscountChoice.value, detailDiscountCustom.value));
+const sheetItems = computed(() => discountItems(selected.value?.items || [], sheetPercent.value));
+const sheetTotal = computed(() => sheetItems.value.reduce((sum, item) => sum + item.sum, 0));
+const sheetManager = computed(() => {
+    const found = props.managers.find((manager) => String(manager.id) === String(detailManagerId.value));
+
+    return found?.name || selected.value?.manager_name || '';
+});
+const sheetDate = computed(() => formatIsoDate(detailIssuedOn.value) || selected.value?.issued_on_label || '');
 
 watch(() => props.profile, (profile) => {
     profileForm.legal_name = profile.legal_name || '';
@@ -150,6 +235,7 @@ onUnmounted(() => {
 });
 
 function generate() {
+    generateForm.discount_percent = resolvePercent(generateDiscountChoice.value, generateDiscountCustom.value);
     generateForm.post(route('proposals.store'), {
         forceFormData: true,
         preserveScroll: true,
@@ -160,6 +246,24 @@ function generate() {
                 URL.revokeObjectURL(photoPreview.value);
                 photoPreview.value = '';
             }
+        },
+    });
+}
+
+function saveDetails() {
+    if (!selected.value || savingDetails.value) {
+        return;
+    }
+
+    savingDetails.value = true;
+    router.put(route('proposals.update', selected.value.id), {
+        discount_percent: sheetPercent.value,
+        manager_user_id: detailManagerId.value,
+        issued_on: detailIssuedOn.value,
+    }, {
+        preserveScroll: true,
+        onFinish: () => {
+            savingDetails.value = false;
         },
     });
 }
@@ -267,6 +371,50 @@ async function downloadPdf() {
                                 />
                             </div>
                             <div>
+                                <InputLabel value="Скидка" />
+                                <select
+                                    v-model="generateDiscountChoice"
+                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                >
+                                    <option :value="0">Без скидки</option>
+                                    <option v-for="percent in discountPresets.filter((value) => value > 0)" :key="percent" :value="percent">
+                                        {{ percent }}%
+                                    </option>
+                                    <option value="custom">Своя</option>
+                                </select>
+                                <input
+                                    v-if="generateDiscountChoice === 'custom'"
+                                    v-model="generateDiscountCustom"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    class="mt-2 block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                    placeholder="%"
+                                >
+                            </div>
+                            <div>
+                                <InputLabel value="Менеджер" />
+                                <select
+                                    v-model="generateForm.manager_user_id"
+                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                >
+                                    <option v-for="manager in managers" :key="manager.id" :value="manager.id">
+                                        {{ manager.name }}
+                                    </option>
+                                </select>
+                                <InputError class="mt-2" :message="generateForm.errors.manager_user_id" />
+                            </div>
+                            <div>
+                                <InputLabel value="Дата" />
+                                <input
+                                    v-model="generateForm.issued_on"
+                                    type="date"
+                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                >
+                                <InputError class="mt-2" :message="generateForm.errors.issued_on" />
+                            </div>
+                            <div>
                                 <InputLabel value="Фото списка товаров" />
                                 <input
                                     type="file"
@@ -304,7 +452,7 @@ async function downloadPdf() {
                                         <span class="block truncate text-sm font-medium text-slate-900">
                                             {{ proposal.counterparty_name || 'Без названия' }}
                                         </span>
-                                        <span class="block text-xs text-slate-500">{{ proposal.number }} · {{ proposal.created_at }}</span>
+                                        <span class="block text-xs text-slate-500">{{ proposal.number }} · {{ proposal.issued_on_label || proposal.created_at }}</span>
                                     </span>
                                     <span class="shrink-0 text-sm font-semibold text-slate-800">{{ money(proposal.total_amount) }}</span>
                                 </button>
@@ -318,6 +466,59 @@ async function downloadPdf() {
                         Загрузите фото списка товаров.
                     </div>
                     <template v-else>
+                        <div class="mb-4 grid gap-3 sm:grid-cols-4">
+                            <label class="text-xs text-slate-500">
+                                Скидка
+                                <select
+                                    v-model="detailDiscountChoice"
+                                    class="mt-1 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                >
+                                    <option :value="0">Без скидки</option>
+                                    <option v-for="percent in discountPresets.filter((value) => value > 0)" :key="`saved-${percent}`" :value="percent">
+                                        {{ percent }}%
+                                    </option>
+                                    <option value="custom">Своя</option>
+                                </select>
+                                <input
+                                    v-if="detailDiscountChoice === 'custom'"
+                                    v-model="detailDiscountCustom"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    class="mt-2 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                >
+                            </label>
+                            <label class="text-xs text-slate-500">
+                                Менеджер
+                                <select
+                                    v-model="detailManagerId"
+                                    class="mt-1 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                >
+                                    <option v-for="manager in managers" :key="manager.id" :value="String(manager.id)">
+                                        {{ manager.name }}
+                                    </option>
+                                </select>
+                            </label>
+                            <label class="text-xs text-slate-500">
+                                Дата
+                                <input
+                                    v-model="detailIssuedOn"
+                                    type="date"
+                                    class="mt-1 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                >
+                            </label>
+                            <div class="flex items-end">
+                                <button
+                                    type="button"
+                                    class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                                    :disabled="savingDetails"
+                                    @click="saveDetails"
+                                >
+                                    {{ savingDetails ? 'Сохраняем…' : 'Сохранить' }}
+                                </button>
+                            </div>
+                        </div>
                         <div class="mb-4 flex justify-end">
                             <button
                                 type="button"
@@ -345,7 +546,8 @@ async function downloadPdf() {
                                 </div>
                             </div>
                             <h2 class="mt-8 text-center text-2xl font-bold tracking-wide">КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ</h2>
-                            <p class="mt-2 text-center text-sm text-slate-600">{{ selected.number }} от {{ selected.created_at }}</p>
+                            <p class="mt-2 text-center text-sm text-slate-600">{{ selected.number }} от {{ sheetDate }}</p>
+                            <p v-if="sheetManager" class="mt-1 text-center text-sm text-slate-600">Менеджер: {{ sheetManager }}</p>
                             <p v-if="selected.counterparty_name" class="mt-6 text-sm">
                                 Для: <span class="font-semibold">{{ selected.counterparty_name }}</span>
                             </p>
@@ -361,7 +563,7 @@ async function downloadPdf() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="(item, index) in selected.items" :key="index">
+                                    <tr v-for="(item, index) in sheetItems" :key="index">
                                         <td class="border border-slate-300 px-2 py-1.5">{{ index + 1 }}</td>
                                         <td class="border border-slate-300 px-2 py-1.5">{{ item.name }}</td>
                                         <td class="border border-slate-300 px-2 py-1.5">{{ item.unit }}</td>
@@ -371,7 +573,7 @@ async function downloadPdf() {
                                     </tr>
                                 </tbody>
                             </table>
-                            <p class="mt-4 text-right text-base font-bold">Итого: {{ money(selected.total_amount) }} сом</p>
+                            <p class="mt-4 text-right text-base font-bold">Итого: {{ money(sheetTotal) }} сом</p>
                         </div>
                     </template>
                 </section>

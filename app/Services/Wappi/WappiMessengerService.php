@@ -11,6 +11,7 @@ use App\Services\Messenger\ChatDistributionService;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -744,17 +745,12 @@ class WappiMessengerService
         $ownPhone = $this->ownProfilePhone($integration);
         $participantPhone = $this->participantPhoneFromMessage($message, $ownPhone);
 
-        $conversation = MessengerConversation::query()->firstOrCreate(
-            [
-                'company_id' => $integration->company_id,
-                'channel' => IntegrationProvider::Wappi->value,
-                'participant_id' => $participantId,
-            ],
-            [
-                'external_id' => $chatId,
-                'participant_name' => $this->participantNameFromMessage($message),
-                'participant_username' => $participantPhone,
-            ],
+        $conversation = $this->findOrCreateWappiConversation(
+            $integration,
+            $chatId,
+            $participantId,
+            $participantPhone,
+            $this->participantNameFromMessage($message),
         );
 
         $this->chatDistribution->assignIfNew($conversation);
@@ -802,6 +798,280 @@ class WappiMessengerService
         $conversation->update(['last_message_at' => $sentAt]);
 
         return true;
+    }
+
+    /**
+     * Pull the latest WhatsApp thread, including messages sent from the phone.
+     */
+    public function pullConversationMessages(CompanyIntegration $integration, MessengerConversation $conversation): int
+    {
+        if ($conversation->channel !== IntegrationProvider::Wappi->value) {
+            return 0;
+        }
+
+        $this->ensureWebhookTypes($integration);
+
+        $chatIds = array_values(array_unique(array_filter([
+            trim((string) $conversation->external_id),
+            trim((string) $conversation->participant_id),
+        ])));
+
+        $ownPhone = $this->ownProfilePhone($integration);
+        $imported = 0;
+
+        foreach ($chatIds as $chatId) {
+            try {
+                $response = $this->api->get($integration, '/api/sync/messages/get', [
+                    'chat_id' => $chatId,
+                    'limit' => 100,
+                    'order' => 'desc',
+                ], 12);
+            } catch (\Throwable $e) {
+                Log::warning('Wappi chat history request failed', [
+                    'conversation_id' => $conversation->id,
+                    'chat_id' => $chatId,
+                    'message' => $e->getMessage(),
+                ]);
+
+                continue;
+            }
+
+            if ($response->failed()) {
+                continue;
+            }
+
+            $messages = $this->extractList($response->json(), ['messages', 'data', 'result']);
+            if ($messages === []) {
+                continue;
+            }
+
+            $batch = $this->storeHistoryMessages($integration, $conversation, $messages, $chatIds, $ownPhone);
+            $imported += $batch['imported'];
+            if ($batch['matched'] > 0) {
+                break;
+            }
+        }
+
+        return $imported;
+    }
+
+    public function ensureWebhookTypes(CompanyIntegration $integration): void
+    {
+        $cacheKey = 'wappi-wh-types:'.$integration->id;
+        if (Cache::has($cacheKey)) {
+            return;
+        }
+
+        try {
+            $setTypes = $this->api->postJson($integration, '/api/webhook/types/set', [
+                'wh_types' => [
+                    'incoming_message',
+                    'outgoing_message_api',
+                    'outgoing_message_phone',
+                    'delivery_status',
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Wappi webhook types setup failed', [
+                'profile_id' => $this->profileId($integration),
+                'message' => $e->getMessage(),
+            ]);
+
+            return;
+        }
+
+        if ($setTypes->failed()) {
+            Log::warning('Wappi webhook types setup failed', [
+                'profile_id' => $this->profileId($integration),
+                'body' => $setTypes->json(),
+            ]);
+
+            return;
+        }
+
+        Cache::put($cacheKey, 1, now()->addHours(12));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $messages
+     * @param  list<string>  $chatIds
+     * @return array{imported: int, matched: int}
+     */
+    protected function storeHistoryMessages(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        array $messages,
+        array $chatIds,
+        ?string $ownPhone,
+    ): array {
+        $imported = 0;
+        $matched = 0;
+
+        foreach ($messages as $message) {
+            if (! is_array($message)) {
+                continue;
+            }
+
+            if ($this->shouldSkipMessageType((string) ($message['type'] ?? ''))) {
+                continue;
+            }
+
+            $messageChat = (string) ($message['chatId'] ?? $message['chat_id'] ?? '');
+            if ($messageChat !== '' && ! $this->historyChatMatches($messageChat, $chatIds, $ownPhone)) {
+                continue;
+            }
+
+            $matched++;
+
+            $externalId = (string) ($message['id'] ?? $message['message_id'] ?? '');
+            if ($externalId === '') {
+                continue;
+            }
+
+            if (MessengerMessage::query()
+                ->where('messenger_conversation_id', $conversation->id)
+                ->where('external_id', $externalId)
+                ->exists()) {
+                continue;
+            }
+
+            $direction = $this->directionFromHistoryMessage($message);
+            [$body, $attachments] = $this->resolveBodyAndAttachments($message);
+            $attachments = $this->materializeInboundAttachments($integration->company_id, $message, $attachments);
+            $sentAt = $this->resolveSentAt($message);
+
+            if ($direction === 'outbound') {
+                $absorbed = MessengerMessage::absorbOutboundEcho(
+                    (int) $conversation->id,
+                    $body,
+                    $externalId,
+                    $attachments !== [],
+                );
+                if ($absorbed) {
+                    continue;
+                }
+            }
+
+            MessengerMessage::query()->create([
+                'company_id' => $integration->company_id,
+                'messenger_conversation_id' => $conversation->id,
+                'direction' => $direction,
+                'external_id' => $externalId,
+                'body' => $body,
+                'attachments' => $attachments !== [] ? $attachments : null,
+                'status' => $direction === 'outbound' ? 'sent' : 'received',
+                'sent_at' => $sentAt,
+            ]);
+
+            $imported++;
+
+            if (! $conversation->last_message_at || $sentAt->gt($conversation->last_message_at)) {
+                $conversation->update(['last_message_at' => $sentAt]);
+            }
+        }
+
+        return ['imported' => $imported, 'matched' => $matched];
+    }
+
+    /**
+     * @param  list<string>  $chatIds
+     */
+    protected function historyChatMatches(string $messageChat, array $chatIds, ?string $ownPhone): bool
+    {
+        foreach ($chatIds as $chatId) {
+            if ($messageChat === $chatId) {
+                return true;
+            }
+        }
+
+        $messagePhone = $this->phoneFromParticipantKey($messageChat);
+        if (! $messagePhone || $this->isSamePhone($messagePhone, $ownPhone)) {
+            return false;
+        }
+
+        foreach ($chatIds as $chatId) {
+            $chatPhone = $this->phoneFromParticipantKey($chatId);
+            if ($chatPhone && $this->isSamePhone($messagePhone, $chatPhone)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     */
+    protected function directionFromHistoryMessage(array $message): string
+    {
+        $whType = (string) ($message['wh_type'] ?? '');
+        if (in_array($whType, ['outgoing_message_api', 'outgoing_message_phone'], true)) {
+            return 'outbound';
+        }
+
+        foreach (['is_me', 'fromMe', 'from_me', 'isMe'] as $key) {
+            $value = $message[$key] ?? false;
+            if ($value === true || $value === 1 || $value === '1' || $value === 'true') {
+                return 'outbound';
+            }
+        }
+
+        return 'inbound';
+    }
+
+    protected function findOrCreateWappiConversation(
+        CompanyIntegration $integration,
+        string $chatId,
+        string $participantId,
+        ?string $participantPhone,
+        ?string $participantName,
+    ): MessengerConversation {
+        $phones = array_values(array_unique(array_filter([
+            $participantPhone,
+            $this->phoneFromParticipantKey($chatId),
+            $this->phoneFromParticipantKey($participantId),
+        ])));
+
+        $existing = MessengerConversation::query()
+            ->where('company_id', $integration->company_id)
+            ->where('channel', IntegrationProvider::Wappi->value)
+            ->where(function ($query) use ($chatId, $participantId, $phones) {
+                $query->where('participant_id', $participantId)
+                    ->orWhere('participant_id', $chatId)
+                    ->orWhere('external_id', $chatId)
+                    ->orWhere('external_id', $participantId);
+
+                foreach ($phones as $phone) {
+                    $query->orWhere('participant_username', $phone)
+                        ->orWhere('participant_id', $phone)
+                        ->orWhere('participant_id', $phone.'@c.us')
+                        ->orWhere('external_id', $phone.'@c.us');
+                }
+            })
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($existing) {
+            if (! $existing->external_id && $chatId !== '') {
+                $existing->update(['external_id' => $chatId]);
+            }
+
+            return $existing;
+        }
+
+        return MessengerConversation::query()->firstOrCreate(
+            [
+                'company_id' => $integration->company_id,
+                'channel' => IntegrationProvider::Wappi->value,
+                'participant_id' => $participantId,
+            ],
+            [
+                'external_id' => $chatId,
+                'participant_name' => $participantName,
+                'participant_username' => $participantPhone,
+            ],
+        );
     }
 
     /**

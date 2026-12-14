@@ -795,8 +795,15 @@ function mergeMessages(updates, { scroll = true } = {}) {
                 continue;
             }
 
-            if (hasPendingOutbound || (Date.now() - lastOutboundConfirmAt) < 8_000) {
-                // Wait for confirmOptimisticMessage — avoid race duplicates
+            const waitingForOwnSend = hasPendingOutbound && list.some((message) => (
+                message.direction === 'outbound'
+                && (isTmpMessage(message) || String(message.stable_key || '').startsWith('tmp-'))
+                && (
+                    optimisticContentMatches(message, update)
+                    || (String(update.body || '').trim() === '' && String(message.body || '').trim() === '')
+                )
+            ));
+            if (waitingForOwnSend) {
                 continue;
             }
         }

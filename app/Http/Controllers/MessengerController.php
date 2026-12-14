@@ -35,7 +35,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -71,6 +73,9 @@ class MessengerController extends Controller
         $instagramIntegration = $this->instagram->integrationForCompany($companyId);
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        if ($wappiIntegration) {
+            $this->wappi->ensureWebhookTypes($wappiIntegration);
+        }
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $chatGptIntegration = $this->chatGpt->integrationForCompany($companyId);
 
@@ -272,6 +277,10 @@ class MessengerController extends Controller
             abort(403);
         }
 
+        if ((int) $request->integer('page', 1) === 1) {
+            $this->refreshWappiThread($conversation);
+        }
+
         $perPage = min(200, max(40, (int) $request->integer('per_page', 100)));
         $total = $conversation->messages()->count();
         $lastPage = max(1, (int) ceil($total / $perPage));
@@ -384,6 +393,8 @@ class MessengerController extends Controller
                 ->first();
 
             if ($conversation && $this->chatDistribution->userCanViewConversation($user, $conversation)) {
+                $this->refreshWappiThread($conversation);
+
                 $afterMessageId = (int) ($validated['after_message_id'] ?? 0);
 
                 $messageModels = $conversation->messages()
@@ -417,6 +428,28 @@ class MessengerController extends Controller
             'messages' => $messages,
             'unread_count' => $this->unread->totalUnreadForCompany($companyId, $user),
         ]);
+    }
+
+    private function refreshWappiThread(MessengerConversation $conversation): void
+    {
+        if ($conversation->channel !== IntegrationProvider::Wappi->value) {
+            return;
+        }
+
+        $integration = $this->wappi->integrationForCompany((int) $conversation->company_id);
+        if (! $integration || ! Cache::add('wappi-pull:'.$conversation->id, 1, 15)) {
+            return;
+        }
+
+        try {
+            $this->wappi->pullConversationMessages($integration, $conversation);
+            $conversation->refresh();
+        } catch (\Throwable $e) {
+            Log::warning('Wappi history pull failed', [
+                'conversation_id' => $conversation->id,
+                'message' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

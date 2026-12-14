@@ -10,10 +10,13 @@ class CommercialProposal extends Model
     protected $fillable = [
         'company_id',
         'user_id',
+        'manager_user_id',
         'number',
         'counterparty_name',
         'items',
         'total_amount',
+        'discount_percent',
+        'issued_on',
     ];
 
     protected function casts(): array
@@ -21,6 +24,8 @@ class CommercialProposal extends Model
         return [
             'items' => 'array',
             'total_amount' => 'decimal:2',
+            'discount_percent' => 'decimal:2',
+            'issued_on' => 'date',
         ];
     }
 
@@ -32,5 +37,10 @@ class CommercialProposal extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'manager_user_id');
     }
 }

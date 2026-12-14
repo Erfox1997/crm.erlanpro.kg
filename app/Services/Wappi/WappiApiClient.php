@@ -17,9 +17,14 @@ class WappiApiClient
     /**
      * @param  array<string, scalar|null>  $query
      */
-    public function get(CompanyIntegration $integration, string $path, array $query = []): Response
+    public function get(CompanyIntegration $integration, string $path, array $query = [], int $timeout = 0): Response
     {
-        return $this->request($integration)
+        $request = $this->request($integration);
+        if ($timeout > 0) {
+            $request = $request->timeout($timeout);
+        }
+
+        return $request
             ->withQueryParameters($this->query($integration, $query))
             ->get($this->url($path));
     }

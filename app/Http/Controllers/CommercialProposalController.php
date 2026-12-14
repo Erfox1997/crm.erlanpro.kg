@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\CommercialProposal;
 use App\Models\Company;
+use App\Models\User;
 use App\Services\ChatGpt\ChatGptService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,18 +26,32 @@ class CommercialProposalController extends Controller
 
         $proposals = CommercialProposal::query()
             ->where('company_id', $company->id)
+            ->with('manager:id,name')
             ->orderByDesc('id')
             ->limit(40)
             ->get()
             ->map(fn (CommercialProposal $proposal) => $this->payload($proposal));
 
         $openId = (int) $request->query('proposal', 0);
+        $managers = User::query()
+            ->where('company_id', $company->id)
+            ->whereNull('dismissed_at')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+            ])
+            ->values();
 
         return Inertia::render('Proposals/Index', [
             'profile' => $profile,
             'proposals' => $proposals,
             'openId' => $openId > 0 ? $openId : null,
             'chatGptConnected' => $this->chatGpt->integrationForCompany((int) $company->id) !== null,
+            'managers' => $managers,
+            'defaultManagerId' => $request->user()->id,
+            'today' => now()->toDateString(),
             'pageTitle' => 'Коммерческое предложение',
         ]);
     }
@@ -69,12 +86,17 @@ class CommercialProposalController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $companyId = (int) $request->user()->company_id;
-        $company = Company::query()->findOrFail($companyId);
 
         $validated = $request->validate([
             'counterparty_name' => 'nullable|string|max:180',
             'photo' => 'required|file|mimes:jpeg,jpg,png,webp,gif|max:16384',
+            'discount_percent' => 'nullable|numeric|min:0|max:100',
+            'manager_user_id' => 'required|integer',
+            'issued_on' => 'required|date',
         ]);
+        $manager = $this->managerForCompany($companyId, (int) $validated['manager_user_id']);
+        $discount = round((float) ($validated['discount_percent'] ?? 0), 2);
+        $issuedOn = Carbon::parse($validated['issued_on'])->startOfDay();
 
         $integration = $this->chatGpt->integrationForCompany($companyId);
         if (! $integration) {
@@ -101,10 +123,8 @@ class CommercialProposalController extends Controller
         }
 
         $items = [];
-        $total = 0.0;
         foreach ($lines as $line) {
             $sum = round($line['qty'] * $line['price'], 2);
-            $total += $sum;
             $items[] = [
                 'name' => $line['name'],
                 'unit' => $line['unit'],
@@ -117,19 +137,79 @@ class CommercialProposalController extends Controller
         $proposal = CommercialProposal::query()->create([
             'company_id' => $companyId,
             'user_id' => $request->user()->id,
+            'manager_user_id' => $manager->id,
             'number' => 'черновик',
             'counterparty_name' => trim((string) ($validated['counterparty_name'] ?? '')) ?: null,
             'items' => $items,
-            'total_amount' => round($total, 2),
+            'total_amount' => $this->discountedTotal($items, $discount),
+            'discount_percent' => $discount,
+            'issued_on' => $issuedOn->toDateString(),
         ]);
 
         $proposal->update([
-            'number' => 'КП-'.$proposal->created_at->format('ymd').'-'.$proposal->id,
+            'number' => 'КП-'.$issuedOn->format('ymd').'-'.$proposal->id,
         ]);
 
         return redirect()
             ->route('proposals.index', ['proposal' => $proposal->id])
             ->with('success', __('Коммерческое предложение составлено.'));
+    }
+
+    public function update(Request $request, CommercialProposal $proposal): RedirectResponse
+    {
+        $companyId = (int) $request->user()->company_id;
+        abort_unless((int) $proposal->company_id === $companyId, 404);
+
+        $validated = $request->validate([
+            'discount_percent' => 'required|numeric|min:0|max:100',
+            'manager_user_id' => 'required|integer',
+            'issued_on' => 'required|date',
+        ]);
+
+        $manager = $this->managerForCompany($companyId, (int) $validated['manager_user_id']);
+        $discount = round((float) $validated['discount_percent'], 2);
+
+        $proposal->update([
+            'discount_percent' => $discount,
+            'manager_user_id' => $manager->id,
+            'issued_on' => Carbon::parse($validated['issued_on'])->toDateString(),
+            'total_amount' => $this->discountedTotal($proposal->items ?? [], $discount),
+        ]);
+
+        return back()->with('success', __('Коммерческое предложение обновлено.'));
+    }
+
+    private function managerForCompany(int $companyId, int $userId): User
+    {
+        $manager = User::query()
+            ->where('company_id', $companyId)
+            ->whereKey($userId)
+            ->first();
+
+        if (! $manager) {
+            throw ValidationException::withMessages([
+                'manager_user_id' => __('Выберите менеджера компании.'),
+            ]);
+        }
+
+        return $manager;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function discountedTotal(array $items, float $percent): float
+    {
+        $factor = (100 - max(0, min(100, $percent))) / 100;
+        $total = 0.0;
+
+        foreach ($items as $item) {
+            $price = round(((float) ($item['price'] ?? 0)) * $factor, 2);
+            $qty = (float) ($item['qty'] ?? 0);
+            $total += round($price * $qty, 2);
+        }
+
+        return round($total, 2);
     }
 
     /**
@@ -155,12 +235,19 @@ class CommercialProposalController extends Controller
      */
     private function payload(CommercialProposal $proposal): array
     {
+        $issued = $proposal->issued_on ?? $proposal->created_at;
+
         return [
             'id' => $proposal->id,
             'number' => $proposal->number,
             'counterparty_name' => $proposal->counterparty_name,
             'items' => $proposal->items ?? [],
             'total_amount' => (float) $proposal->total_amount,
+            'discount_percent' => (float) $proposal->discount_percent,
+            'manager_user_id' => $proposal->manager_user_id,
+            'manager_name' => $proposal->manager?->name ?? '',
+            'issued_on' => $issued?->format('Y-m-d'),
+            'issued_on_label' => $issued?->format('d.m.Y'),
             'created_at' => $proposal->created_at?->format('d.m.Y'),
         ];
     }

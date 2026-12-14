@@ -190,6 +190,13 @@ const navGroups = computed(() => {
                     active: !!route().current('client-fields.*'),
                     icon: 'user',
                 },
+                {
+                    page: 'client-sources',
+                    label: t('nav.clientSources'),
+                    href: route('client-sources.index'),
+                    active: !!route().current('client-sources.*'),
+                    icon: 'chart',
+                },
             ],
         },
         {

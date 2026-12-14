@@ -15,12 +15,22 @@ class ClientFieldService
 
     public const DEFAULT_PHONE_KEY = 'phone';
 
+    public const DEFAULT_SOURCE_KEY = 'source';
+
     /**
      * @return list<string>
      */
     public static function defaultFieldKeys(): array
     {
-        return [self::DEFAULT_NAME_KEY, self::DEFAULT_PHONE_KEY];
+        return [self::DEFAULT_NAME_KEY, self::DEFAULT_PHONE_KEY, self::DEFAULT_SOURCE_KEY];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function defaultSourceOptions(): array
+    {
+        return ['2ГИС', 'Instagram', 'Facebook', 'Lalafo'];
     }
 
     public function isDefaultFieldKey(string $key): bool
@@ -29,7 +39,7 @@ class ClientFieldService
     }
 
     /**
-     * Ensure every company has "Имя / ник" and "Телефон" fields.
+     * Ensure every company has name, phone, and lead-source fields.
      */
     public function ensureDefaultFields(int $companyId): void
     {
@@ -43,14 +53,21 @@ class ClientFieldService
                 'key' => self::DEFAULT_NAME_KEY,
                 'label' => 'Имя / ник',
                 'type' => 'text',
-                'sort_order' => 0,
+                'options' => null,
                 'show_in_messenger' => true,
             ],
             [
                 'key' => self::DEFAULT_PHONE_KEY,
                 'label' => 'Телефон',
                 'type' => 'phone',
-                'sort_order' => 1,
+                'options' => null,
+                'show_in_messenger' => false,
+            ],
+            [
+                'key' => self::DEFAULT_SOURCE_KEY,
+                'label' => 'Откуда узнал',
+                'type' => 'select',
+                'options' => self::defaultSourceOptions(),
                 'show_in_messenger' => false,
             ],
         ];
@@ -64,16 +81,21 @@ class ClientFieldService
             return;
         }
 
-        ClientFieldDefinition::query()
+        $nextSort = (int) ClientFieldDefinition::query()
             ->where('company_id', $companyId)
-            ->increment('sort_order', count($missing));
+            ->max('sort_order');
+        $hasAny = $existingKeys !== [];
+        if (! $hasAny) {
+            $nextSort = -1;
+        }
 
         $hasMessengerField = ClientFieldDefinition::query()
             ->where('company_id', $companyId)
             ->where('show_in_messenger', true)
             ->exists();
 
-        foreach ($missing as $index => $field) {
+        foreach ($missing as $field) {
+            $nextSort++;
             $showInMessenger = $field['show_in_messenger'] && ! $hasMessengerField;
 
             if ($showInMessenger) {
@@ -85,10 +107,10 @@ class ClientFieldService
                 'key' => $field['key'],
                 'label' => $field['label'],
                 'type' => $field['type'],
-                'options' => null,
+                'options' => $field['options'],
                 'is_required' => false,
                 'show_in_messenger' => $showInMessenger,
-                'sort_order' => $index,
+                'sort_order' => $nextSort,
             ]);
         }
     }

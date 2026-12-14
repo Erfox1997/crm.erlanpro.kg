@@ -244,7 +244,7 @@ class ClientFieldDefinitionController extends Controller
 
         if ($this->clientFields->isDefaultFieldKey($clientFieldDefinition->key)) {
             return back()->withErrors([
-                'field' => __('Поля «Имя / ник» и «Телефон» нельзя удалить.'),
+                'field' => __('Поля «Имя / ник», «Телефон» и «Откуда узнал» нельзя удалить.'),
             ]);
         }
 
