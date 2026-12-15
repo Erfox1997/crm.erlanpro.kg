@@ -45,6 +45,7 @@ class CompanyIntegration extends Model
                     ?? ''
             ),
             IntegrationProvider::Google->value => (string) ($metadata['google_user_id'] ?? ''),
+            IntegrationProvider::Whatsapp->value => (string) ($metadata['phone_number_id'] ?? ''),
             default => '',
         };
     }

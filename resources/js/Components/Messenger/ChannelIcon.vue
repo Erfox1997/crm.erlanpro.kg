@@ -29,7 +29,7 @@ defineProps({
         </svg>
 
         <svg
-            v-else-if="channel === 'wappi'"
+            v-else-if="channel === 'wappi' || channel === 'whatsapp'"
             class="h-4 w-4 text-[#25D366]"
             viewBox="0 0 24 24"
             fill="currentColor"

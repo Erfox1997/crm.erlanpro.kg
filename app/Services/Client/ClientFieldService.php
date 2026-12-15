@@ -224,7 +224,7 @@ class ClientFieldService
         $phone = null;
         $nick = null;
 
-        if ($channel === IntegrationProvider::Wappi->value) {
+        if ($channel === IntegrationProvider::Wappi->value || $channel === IntegrationProvider::Whatsapp->value) {
             $phoneCandidate = $username !== '' ? $username : trim((string) ($conversation->participant_id ?? ''));
             $phone = $this->normalizePhone($phoneCandidate);
         } elseif ($channel === IntegrationProvider::Telegram->value) {

@@ -37,6 +37,10 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    whatsappConnected: {
+        type: Boolean,
+        default: false,
+    },
     telegramConnected: {
         type: Boolean,
         default: false,
@@ -287,6 +291,7 @@ const messengerConnected = computed(() => (
     props.instagramConnected
     || props.facebookConnected
     || props.wappiConnected
+    || props.whatsappConnected
     || props.telegramConnected
 ));
 
@@ -1282,7 +1287,7 @@ function channelBadgeClass(channel) {
         return 'bg-[#1877f2] text-white';
     }
 
-    if (channel === 'wappi') {
+    if (channel === 'wappi' || channel === 'whatsapp') {
         return 'bg-[#25D366] text-white';
     }
 
@@ -1298,7 +1303,7 @@ function avatarClass(channel) {
         return 'bg-[#1877f2]';
     }
 
-    if (channel === 'wappi') {
+    if (channel === 'wappi' || channel === 'whatsapp') {
         return 'bg-[#25D366]';
     }
 
@@ -2631,7 +2636,7 @@ function apiValueForField(key) {
     const normalizedKey = key.toLowerCase();
     const rawContact = messengerApiContact.value.replace(/^@/, '').trim();
     const looksLikePhone = /^\+?\d[\d\s()-]{6,}$/.test(rawContact);
-    const isWhatsApp = conversation.channel === 'wappi';
+    const isWhatsApp = conversation.channel === 'wappi' || conversation.channel === 'whatsapp';
 
     if (['name', 'imya', 'fio', 'full_name', 'fullname'].includes(normalizedKey)) {
         return messengerApiName.value || (!isWhatsApp && !looksLikePhone ? rawContact : '');

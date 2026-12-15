@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\Facebook\FacebookMessengerService;
 use App\Services\Instagram\InstagramCommentsService;
 use App\Services\Instagram\InstagramMessengerService;
+use App\Services\Whatsapp\WhatsappCloudService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +16,7 @@ class MetaWebhookController extends Controller
         private InstagramMessengerService $instagram,
         private InstagramCommentsService $instagramComments,
         private FacebookMessengerService $facebook,
+        private WhatsappCloudService $whatsapp,
     ) {}
 
     public function verify(Request $request): Response
@@ -40,6 +42,7 @@ class MetaWebhookController extends Controller
             $instagramMessages = $this->instagram->handleWebhookPayload($payload);
             $instagramComments = $this->instagramComments->handleWebhookPayload($payload);
             $facebookMessages = $this->facebook->handleWebhookPayload($payload);
+            $whatsappMessages = $this->whatsapp->handleWebhookPayload($payload);
 
             Log::info('Meta webhook processed', [
                 'object' => $payload['object'] ?? null,
@@ -62,6 +65,7 @@ class MetaWebhookController extends Controller
                     'instagram_messages' => $instagramMessages,
                     'instagram_comments' => $instagramComments,
                     'facebook_messages' => $facebookMessages,
+                    'whatsapp_messages' => $whatsappMessages,
                 ],
             ]);
         } catch (\Throwable $e) {

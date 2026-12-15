@@ -114,6 +114,7 @@ const forms = reactive(
 
 const providerAccent = {
     wappi: 'border-emerald-200 bg-emerald-50/40',
+    whatsapp: 'border-emerald-300 bg-emerald-50/70',
     instagram: 'border-pink-200 bg-pink-50/40',
     telegram: 'border-sky-200 bg-sky-50/40',
     facebook: 'border-blue-200 bg-blue-50/40',
@@ -210,6 +211,18 @@ function isMetaProvider(provider) {
 
 function isWappiProvider(provider) {
     return provider === 'wappi';
+}
+
+function isWhatsappProvider(provider) {
+    return provider === 'whatsapp';
+}
+
+const whatsappConnectForm = useForm({});
+
+function connectWhatsapp() {
+    whatsappConnectForm.post(route('integrations.whatsapp.connect'), {
+        preserveScroll: true,
+    });
 }
 
 function isTelegramProvider(provider) {
@@ -714,6 +727,40 @@ function wappiCanSave() {
                                 </SecondaryButton>
                             </div>
                         </form>
+
+                        <div
+                            v-else-if="isWhatsappProvider(item.provider)"
+                            class="mt-5 space-y-3"
+                        >
+                            <p class="text-sm text-slate-600">
+                                Тестовый номер Meta. Основной номер в WhatsApp Business не подключается.
+                            </p>
+                            <InputError
+                                :message="whatsappConnectForm.errors.api_token"
+                            />
+                            <div class="flex flex-wrap gap-2">
+                                <PrimaryButton
+                                    type="button"
+                                    :disabled="whatsappConnectForm.processing || !item.env_ready"
+                                    @click="connectWhatsapp"
+                                >
+                                    {{ item.has_token ? 'Обновить подключение' : 'Подключить тестовый номер' }}
+                                </PrimaryButton>
+                                <SecondaryButton
+                                    v-if="item.has_token"
+                                    type="button"
+                                    @click="disconnect(item.provider)"
+                                >
+                                    {{ t('integrations.disconnect') }}
+                                </SecondaryButton>
+                            </div>
+                            <p
+                                v-if="!item.env_ready"
+                                class="text-xs text-amber-700"
+                            >
+                                В .env пустой WHATSAPP_ACCESS_TOKEN.
+                            </p>
+                        </div>
 
                         <form
                             v-else-if="!isMetaProvider(item.provider) && !isGoogleProvider(item.provider)"

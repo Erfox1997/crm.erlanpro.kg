@@ -29,6 +29,7 @@ use App\Services\Meta\MetaMessagingSupport;
 use App\Services\Shop\ShopIntegrationService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\Whatsapp\WhatsappCloudService;
 use Carbon\Carbon;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -50,6 +51,7 @@ class MessengerController extends Controller
         private InstagramMessengerService $instagram,
         private FacebookMessengerService $facebook,
         private WappiMessengerService $wappi,
+        private WhatsappCloudService $whatsapp,
         private TelegramMessengerService $telegram,
         private ChatGptService $chatGpt,
         private MetaAttachmentService $metaAttachments,
@@ -77,6 +79,7 @@ class MessengerController extends Controller
             $this->wappi->ensureWebhookTypes($wappiIntegration);
         }
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
+        $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $chatGptIntegration = $this->chatGpt->integrationForCompany($companyId);
 
         $filterPipelines = Pipeline::query()
@@ -157,6 +160,7 @@ class MessengerController extends Controller
             'instagramConnected' => $instagramIntegration !== null,
             'facebookConnected' => $facebookIntegration !== null,
             'wappiConnected' => $wappiIntegration !== null,
+            'whatsappConnected' => $whatsappIntegration !== null,
             'telegramConnected' => $telegramIntegration !== null,
             'chatGptConnected' => $chatGptIntegration !== null,
             'instagramAccount' => $instagramIntegration ? [
@@ -221,10 +225,12 @@ class MessengerController extends Controller
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
+        $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $channels = array_values(array_filter([
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
             $wappiIntegration ? IntegrationProvider::Wappi->value : null,
+            $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
         ]));
 
@@ -352,12 +358,14 @@ class MessengerController extends Controller
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
+        $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
 
         $channels = array_values(array_filter([
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
             $wappiIntegration ? IntegrationProvider::Wappi->value : null,
+            $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
         ]));
 
@@ -1003,6 +1011,17 @@ class MessengerController extends Controller
                 } else {
                     $sentMessage = $this->wappi->sendMessage($integration, $conversation, (string) $validated['body']);
                 }
+            } elseif ($conversation->channel === IntegrationProvider::Whatsapp->value) {
+                $integration = $this->whatsapp->integrationForCompany($companyId);
+                if (! $integration) {
+                    return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
+                }
+
+                if ($request->hasFile('image') || $request->hasFile('file') || $request->hasFile('audio')) {
+                    return $this->messengerSendError($request, __('В официальном WhatsApp пока можно отправить только текст.'));
+                }
+
+                $sentMessage = $this->whatsapp->sendMessage($integration, $conversation, (string) $validated['body']);
             } elseif ($conversation->channel === IntegrationProvider::Facebook->value) {
                 $integration = $this->facebook->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
@@ -1094,6 +1113,17 @@ class MessengerController extends Controller
                 } else {
                     return $this->messengerSendError($request, __('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
                 }
+            } elseif ($conversation->channel === IntegrationProvider::Whatsapp->value) {
+                $integration = $this->whatsapp->integrationForCompany($companyId);
+                if (! $integration) {
+                    return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
+                }
+
+                if (! in_array($quickReply->type, ['text', 'link'], true)) {
+                    return $this->messengerSendError($request, __('В официальном WhatsApp пока можно отправить только текст.'));
+                }
+
+                $this->whatsapp->sendMessage($integration, $conversation, (string) $quickReply->body);
             } elseif ($conversation->channel === IntegrationProvider::Facebook->value) {
                 $integration = $this->facebook->integrationForConversation($conversation, $companyId);
                 if (! $integration) {

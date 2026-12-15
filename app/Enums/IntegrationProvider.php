@@ -5,6 +5,7 @@ namespace App\Enums;
 enum IntegrationProvider: string
 {
     case Wappi = 'wappi';
+    case Whatsapp = 'whatsapp';
     case Instagram = 'instagram';
     case Telegram = 'telegram';
     case Facebook = 'facebook';
@@ -16,6 +17,7 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'WhatsApp',
+            self::Whatsapp => 'WhatsApp официальный',
             self::Instagram => 'Instagram',
             self::Telegram => 'Telegram',
             self::Facebook => 'Facebook',
@@ -29,6 +31,7 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'WhatsApp через Wappi — входящие сообщения и чаты.',
+            self::Whatsapp => 'Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.',
             self::Instagram => 'Direct-сообщения Instagram.',
             self::Telegram => 'Telegram-бот для личных сообщений клиентов.',
             self::Facebook => 'Messenger страницы Facebook.',

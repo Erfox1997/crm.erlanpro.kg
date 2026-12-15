@@ -11,6 +11,7 @@ use App\Services\Meta\MetaMessagingSupport;
 use App\Services\Shop\ShopIntegrationService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\Whatsapp\WhatsappCloudService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -52,6 +53,7 @@ class IntegrationController extends Controller
             IntegrationProvider::Facebook,
             IntegrationProvider::Instagram,
             IntegrationProvider::Wappi,
+            IntegrationProvider::Whatsapp,
             IntegrationProvider::Telegram,
             IntegrationProvider::Google,
             IntegrationProvider::ChatGpt,
@@ -118,6 +120,19 @@ class IntegrationController extends Controller
                         'name' => $first['label'] ?? null,
                         'page_name' => $first['page_name'] ?? null,
                         'connected_via' => $first['connected_via'] ?? 'manual',
+                    ];
+                }
+            }
+
+            if ($provider === IntegrationProvider::Whatsapp) {
+                $item['env_ready'] = app(WhatsappCloudService::class)->envReady();
+
+                if ($hasToken) {
+                    $item['account'] = [
+                        'name' => $metadata['display_phone_number']
+                            ?? $metadata['verified_name']
+                            ?? $metadata['phone_number_id']
+                            ?? null,
                     ];
                 }
             }
@@ -387,6 +402,23 @@ class IntegrationController extends Controller
         };
 
         return back()->with('success', $message);
+    }
+
+    public function connectWhatsapp(Request $request): RedirectResponse
+    {
+        $companyId = (int) $request->user()->company_id;
+
+        try {
+            $connection = app(WhatsappCloudService::class)->connectFromConfig();
+        } catch (\Throwable $e) {
+            return back()->withErrors([
+                'api_token' => $e->getMessage(),
+            ]);
+        }
+
+        CompanyIntegration::upsertForCompany($companyId, IntegrationProvider::Whatsapp->value, $connection);
+
+        return back()->with('success', __('Официальный WhatsApp подключён. Номер в приложении WhatsApp Business не менялся.'));
     }
 
     public function destroy(Request $request, string $provider): RedirectResponse
