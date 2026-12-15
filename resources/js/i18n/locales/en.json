@@ -880,7 +880,13 @@
     "model": "Model",
     "modelHint": "If the model is unavailable in OpenAI project Limits — pick another or enable it in project settings.",
     "newToken": "New token",
-    "apiTokenGeneric": "API token"
+    "apiTokenGeneric": "API token",
+    "whatsappOfficial": "Official WhatsApp",
+    "whatsappOfficialDescription": "Official WhatsApp Cloud API. Meta test number, separate from Wappi.",
+    "whatsappTestHint": "Meta test number. Your main WhatsApp Business number stays on the phone.",
+    "whatsappConnectTest": "Connect test number",
+    "whatsappRefresh": "Refresh connection",
+    "whatsappTokenMissing": "WHATSAPP_ACCESS_TOKEN is empty in .env."
   },
   "shopSales": {
     "title": "Sales history",

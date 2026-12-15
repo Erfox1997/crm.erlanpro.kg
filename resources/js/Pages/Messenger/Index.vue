@@ -4050,7 +4050,7 @@ function scrollToBottom(smooth = false) {
                             class="hidden rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase sm:inline"
                             :class="channelBadgeClass(selectedConversation.channel)"
                         >
-                            {{ selectedConversation.channel_label }}
+                            {{ selectedConversation.channel === 'whatsapp' ? t('integrations.whatsappOfficial') : selectedConversation.channel_label }}
                         </span>
 
                         <button

@@ -880,7 +880,13 @@
     "model": "Модель",
     "modelHint": "Если модель недоступна в Limits проекта OpenAI — выберите другую или разрешите её в настройках проекта.",
     "newToken": "Новый токен",
-    "apiTokenGeneric": "API токен"
+    "apiTokenGeneric": "API токен",
+    "whatsappOfficial": "WhatsApp официальный",
+    "whatsappOfficialDescription": "Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.",
+    "whatsappTestHint": "Тестовый номер Meta. Основной номер в WhatsApp Business не подключается.",
+    "whatsappConnectTest": "Подключить тестовый номер",
+    "whatsappRefresh": "Обновить подключение",
+    "whatsappTokenMissing": "В .env пустой WHATSAPP_ACCESS_TOKEN."
   },
   "shopSales": {
     "title": "История продаж",

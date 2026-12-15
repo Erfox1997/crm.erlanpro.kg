@@ -17,7 +17,7 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'WhatsApp',
-            self::Whatsapp => 'WhatsApp официальный',
+            self::Whatsapp => app()->getLocale() === 'en' ? 'Official WhatsApp' : 'WhatsApp официальный',
             self::Instagram => 'Instagram',
             self::Telegram => 'Telegram',
             self::Facebook => 'Facebook',
@@ -31,7 +31,9 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'WhatsApp через Wappi — входящие сообщения и чаты.',
-            self::Whatsapp => 'Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.',
+            self::Whatsapp => app()->getLocale() === 'en'
+                ? 'Official WhatsApp Cloud API. Meta test number, separate from Wappi.'
+                : 'Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.',
             self::Instagram => 'Direct-сообщения Instagram.',
             self::Telegram => 'Telegram-бот для личных сообщений клиентов.',
             self::Facebook => 'Messenger страницы Facebook.',

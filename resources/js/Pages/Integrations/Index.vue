@@ -314,7 +314,7 @@ function wappiCanSave() {
                                     <h3
                                         class="text-lg font-semibold text-slate-900"
                                     >
-                                        {{ item.name }}
+                                        {{ item.provider === 'whatsapp' ? t('integrations.whatsappOfficial') : item.name }}
                                     </h3>
                                     <span
                                         v-if="item.has_token"
@@ -330,7 +330,7 @@ function wappiCanSave() {
                                     </span>
                                 </div>
                                 <p class="mt-1 text-sm text-slate-600">
-                                    {{ item.description }}
+                                    {{ item.provider === 'whatsapp' ? t('integrations.whatsappOfficialDescription') : item.description }}
                                 </p>
                                 <p
                                     v-if="item.has_token && accountLabel(item)"
@@ -733,7 +733,7 @@ function wappiCanSave() {
                             class="mt-5 space-y-3"
                         >
                             <p class="text-sm text-slate-600">
-                                Тестовый номер Meta. Основной номер в WhatsApp Business не подключается.
+                                {{ t('integrations.whatsappTestHint') }}
                             </p>
                             <InputError
                                 :message="whatsappConnectForm.errors.api_token"
@@ -744,7 +744,7 @@ function wappiCanSave() {
                                     :disabled="whatsappConnectForm.processing || !item.env_ready"
                                     @click="connectWhatsapp"
                                 >
-                                    {{ item.has_token ? 'Обновить подключение' : 'Подключить тестовый номер' }}
+                                    {{ item.has_token ? t('integrations.whatsappRefresh') : t('integrations.whatsappConnectTest') }}
                                 </PrimaryButton>
                                 <SecondaryButton
                                     v-if="item.has_token"
@@ -758,7 +758,7 @@ function wappiCanSave() {
                                 v-if="!item.env_ready"
                                 class="text-xs text-amber-700"
                             >
-                                В .env пустой WHATSAPP_ACCESS_TOKEN.
+                                {{ t('integrations.whatsappTokenMissing') }}
                             </p>
                         </div>
 
