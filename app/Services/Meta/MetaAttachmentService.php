@@ -583,6 +583,21 @@ class MetaAttachmentService
         return 'public/messenger/sent/'.$companyId.'/'.$filename;
     }
 
+    public function storeInboundBytes(int $companyId, string $contents, string $extension): string
+    {
+        $extension = strtolower($extension);
+        if ($extension === '' || strlen($extension) > 8 || preg_match('/^[a-z0-9]+$/', $extension) !== 1) {
+            $extension = 'bin';
+        }
+
+        $filename = uniqid('in_', true).'.'.$extension;
+        $directory = 'messenger/inbound/'.$companyId;
+
+        Storage::disk('public')->put($directory.'/'.$filename, $contents);
+
+        return 'public/'.$directory.'/'.$filename;
+    }
+
     public function resolveLocalStoragePath(string $storagePath): ?string
     {
         if (str_starts_with($storagePath, 'public/')) {

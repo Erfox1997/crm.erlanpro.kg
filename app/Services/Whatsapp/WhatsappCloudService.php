@@ -10,12 +10,14 @@ use App\Services\Messenger\ChatDistributionService;
 use App\Services\Meta\MetaAttachmentService;
 use App\Services\Meta\MetaMessagingSupport;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class WhatsappCloudService
 {
     public function __construct(
         private ChatDistributionService $chatDistribution,
+        private MetaAttachmentService $metaAttachments,
     ) {}
 
     public function integrationForCompany(int $companyId): ?CompanyIntegration
@@ -1137,11 +1139,17 @@ class WhatsappCloudService
             return false;
         }
 
+        $attachments = $this->attachmentsFromIncomingMessage($message);
+        $body = $attachments === []
+            ? $this->messageBody($message)
+            : $this->incomingCaption($message);
+
         if ($direction === 'outbound') {
             $absorbed = MessengerMessage::absorbOutboundEcho(
                 $conversation->id,
-                $this->messageBody($message),
+                $body,
                 $externalId,
+                $attachments !== [],
             );
             if ($absorbed) {
                 return false;
@@ -1156,15 +1164,20 @@ class WhatsappCloudService
             ? strtolower((string) ($message['history_context']['status'] ?? 'sent'))
             : 'received';
 
-        MessengerMessage::query()->create([
+        $stored = MessengerMessage::query()->create([
             'company_id' => $integration->company_id,
             'messenger_conversation_id' => $conversation->id,
             'direction' => $direction,
             'external_id' => $externalId,
-            'body' => $this->messageBody($message),
+            'body' => $body,
+            'attachments' => $attachments !== [] ? $attachments : null,
             'status' => $status !== '' ? $status : ($direction === 'outbound' ? 'sent' : 'received'),
             'sent_at' => $sentAt,
         ]);
+
+        if ($attachments !== []) {
+            $this->fetchAndStoreMessageMedia($integration, $stored, 0);
+        }
 
         if (! $conversation->last_message_at || $sentAt->greaterThan($conversation->last_message_at)) {
             $conversation->update(['last_message_at' => $sentAt]);
@@ -1204,5 +1217,185 @@ class WhatsappCloudService
         };
 
         return $caption !== '' ? $label.': '.$caption : $label;
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     */
+    protected function incomingCaption(array $message): string
+    {
+        $type = (string) ($message['type'] ?? '');
+        $typed = $message[$type] ?? null;
+
+        if (! is_array($typed)) {
+            return '';
+        }
+
+        return trim((string) ($typed['caption'] ?? ''));
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return list<array{type: string, url: string, name: string, mime_type: ?string, media_id: string}>
+     */
+    protected function attachmentsFromIncomingMessage(array $message): array
+    {
+        $type = (string) ($message['type'] ?? '');
+        $mapped = match ($type) {
+            'audio', 'voice' => 'audio',
+            'image', 'sticker' => 'image',
+            'video' => 'video',
+            'document' => 'file',
+            default => null,
+        };
+
+        if ($mapped === null) {
+            return [];
+        }
+
+        $payload = $message[$type] ?? null;
+        if (! is_array($payload)) {
+            return [];
+        }
+
+        $mediaId = trim((string) ($payload['id'] ?? ''));
+        if ($mediaId === '') {
+            return [];
+        }
+
+        $mime = trim((string) ($payload['mime_type'] ?? ''));
+        $name = trim((string) ($payload['filename'] ?? ''));
+        if ($name === '') {
+            $name = match ($mapped) {
+                'audio' => 'voice.ogg',
+                'image' => $type === 'sticker' ? 'sticker.webp' : 'photo.jpg',
+                'video' => 'video.mp4',
+                default => 'file',
+            };
+        }
+
+        return [[
+            'type' => $mapped,
+            'url' => '',
+            'name' => $name,
+            'mime_type' => $mime !== '' ? $mime : null,
+            'media_id' => $mediaId,
+        ]];
+    }
+
+    public function fetchAndStoreMessageMedia(
+        CompanyIntegration $integration,
+        MessengerMessage $message,
+        int $index,
+    ): ?string {
+        $attachments = $message->normalizedAttachments();
+        $attachment = $attachments[$index] ?? null;
+
+        if (! is_array($attachment)) {
+            return null;
+        }
+
+        $existing = (string) ($attachment['storage_path'] ?? '');
+        if ($existing !== '' && $this->metaAttachments->resolveLocalStoragePath($existing) !== null) {
+            return $existing;
+        }
+
+        $mediaId = trim((string) ($attachment['media_id'] ?? ''));
+        if ($mediaId === '') {
+            return null;
+        }
+
+        try {
+            [$contents, $mime] = $this->downloadMediaBytes($integration, $mediaId);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp media download failed', [
+                'message_id' => $message->id,
+                'media_id' => $mediaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        $mime = $mime !== '' ? $mime : (string) ($attachment['mime_type'] ?? '');
+        $stored = $this->metaAttachments->storeInboundBytes(
+            (int) $integration->company_id,
+            $contents,
+            $this->extensionForMedia($mime, (string) ($attachment['name'] ?? ''), (string) ($attachment['type'] ?? 'file')),
+        );
+
+        $attachments[$index]['storage_path'] = $stored;
+        $attachments[$index]['url'] = '';
+        if ($mime !== '') {
+            $attachments[$index]['mime_type'] = $mime;
+        }
+
+        $message->update(['attachments' => $attachments]);
+
+        return $stored;
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    protected function downloadMediaBytes(CompanyIntegration $integration, string $mediaId): array
+    {
+        $token = MetaMessagingSupport::normalizeAccessToken((string) $integration->api_token);
+        $meta = MetaMessagingSupport::client($token)
+            ->timeout(30)
+            ->get(MetaMessagingSupport::graphUrl($mediaId));
+
+        if (! $meta->successful()) {
+            throw new \RuntimeException($this->describeSendError($meta->json()));
+        }
+
+        $url = trim((string) ($meta->json('url') ?? ''));
+        if ($url === '' || ! str_starts_with($url, 'https://')) {
+            throw new \RuntimeException(__('WhatsApp не отдал файл.'));
+        }
+
+        $file = Http::withToken($token)
+            ->timeout(60)
+            ->withHeaders(['User-Agent' => 'CRM-ErlanPro/1.0'])
+            ->get($url);
+
+        $contents = $file->body();
+        if (! $file->successful() || $contents === '') {
+            throw new \RuntimeException(__('Не удалось скачать файл WhatsApp.'));
+        }
+
+        if (strlen($contents) > 100 * 1024 * 1024) {
+            throw new \RuntimeException(__('Файл слишком большой для WhatsApp.'));
+        }
+
+        return [$contents, trim((string) ($meta->json('mime_type') ?? ''))];
+    }
+
+    protected function extensionForMedia(string $mime, string $name, string $type): string
+    {
+        $fromName = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if ($fromName !== '' && strlen($fromName) <= 8 && preg_match('/^[a-z0-9]+$/', $fromName) === 1) {
+            return $fromName;
+        }
+
+        $mime = strtolower(trim(explode(';', $mime)[0]));
+
+        return match ($mime) {
+            'audio/ogg', 'audio/opus' => 'ogg',
+            'audio/mpeg' => 'mp3',
+            'audio/mp4', 'audio/aac' => 'm4a',
+            'audio/webm' => 'webm',
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'video/mp4' => 'mp4',
+            'application/pdf' => 'pdf',
+            default => match ($type) {
+                'audio' => 'ogg',
+                'image' => 'jpg',
+                'video' => 'mp4',
+                default => 'bin',
+            },
+        };
     }
 }

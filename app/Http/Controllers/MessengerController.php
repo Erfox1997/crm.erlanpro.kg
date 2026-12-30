@@ -645,6 +645,47 @@ class MessengerController extends Controller
             abort(404);
         }
 
+        if ($conversation->channel === IntegrationProvider::Whatsapp->value) {
+            $attachment = $message->normalizedAttachments()[$index] ?? null;
+
+            if (! is_array($attachment)) {
+                abort(404);
+            }
+
+            $storagePath = (string) ($attachment['storage_path'] ?? '');
+            $localPath = $storagePath !== ''
+                ? $this->metaAttachments->resolveLocalStoragePath($storagePath)
+                : null;
+
+            if ($localPath === null) {
+                $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
+                if ($integration) {
+                    $stored = $this->whatsapp->fetchAndStoreMessageMedia($integration, $message, $index);
+                    $message->refresh();
+                    $attachment = $message->normalizedAttachments()[$index] ?? $attachment;
+                    $localPath = is_string($stored)
+                        ? $this->metaAttachments->resolveLocalStoragePath($stored)
+                        : null;
+                }
+            }
+
+            if ($localPath) {
+                $mime = (string) ($attachment['mime_type'] ?? '');
+                if ($mime === '') {
+                    $detected = mime_content_type($localPath);
+                    $mime = is_string($detected) && $detected !== '' ? $detected : 'application/octet-stream';
+                }
+
+                return response()->file($localPath, [
+                    'Content-Type' => $mime,
+                    'Cache-Control' => 'private, max-age=3600',
+                    'Accept-Ranges' => 'bytes',
+                ]);
+            }
+
+            abort(404);
+        }
+
         $integration = $this->integrationForConversation($companyId, $conversation);
 
         $source = $this->instagram->resolveAttachmentPlayback($integration, $message, $index);
