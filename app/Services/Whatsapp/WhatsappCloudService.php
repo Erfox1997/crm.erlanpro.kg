@@ -23,8 +23,27 @@ class WhatsappCloudService
             ->where('company_id', $companyId)
             ->where('provider', IntegrationProvider::Whatsapp->value)
             ->whereNotNull('api_token')
-            ->orderBy('id')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
             ->first();
+    }
+
+    public function integrationForConversation(?MessengerConversation $conversation, int $companyId): ?CompanyIntegration
+    {
+        if ($conversation?->company_integration_id) {
+            $integration = CompanyIntegration::query()
+                ->whereKey($conversation->company_integration_id)
+                ->where('company_id', $companyId)
+                ->where('provider', IntegrationProvider::Whatsapp->value)
+                ->whereNotNull('api_token')
+                ->first();
+
+            if ($integration) {
+                return $integration;
+            }
+        }
+
+        return $this->integrationForCompany($companyId);
     }
 
     public function envReady(): bool
@@ -144,43 +163,27 @@ class WhatsappCloudService
                 continue;
             }
 
+            $entryId = (string) ($entry['id'] ?? '');
+
             foreach ($entry['changes'] ?? [] as $change) {
-                if (! is_array($change) || ($change['field'] ?? '') !== 'messages') {
+                if (! is_array($change)) {
                     continue;
                 }
 
+                $field = (string) ($change['field'] ?? '');
                 $value = $change['value'] ?? null;
                 if (! is_array($value)) {
                     continue;
                 }
 
-                $phoneNumberId = (string) ($value['metadata']['phone_number_id'] ?? '');
-                $integration = $this->findIntegrationByPhoneNumberId($phoneNumberId);
-                if (! $integration) {
-                    Log::info('WhatsApp webhook ignored: no integration for phone number', [
-                        'phone_number_id' => $phoneNumberId,
-                    ]);
-
-                    continue;
-                }
-
-                foreach ($value['statuses'] ?? [] as $status) {
-                    if (is_array($status)) {
-                        $this->applyStatus($status);
-                    }
-                }
-
-                $contacts = is_array($value['contacts'] ?? null) ? $value['contacts'] : [];
-
-                foreach ($value['messages'] ?? [] as $message) {
-                    if (! is_array($message)) {
-                        continue;
-                    }
-
-                    if ($this->storeIncomingMessage($integration, $message, $contacts)) {
-                        $processed++;
-                    }
-                }
+                $processed += match ($field) {
+                    'messages' => $this->handleMessagesChange($value),
+                    'history' => $this->handleHistoryChange($value, $entryId),
+                    'smb_message_echoes' => $this->handleEchoesChange($value, $entryId),
+                    'smb_app_state_sync' => $this->handleContactsChange($value, $entryId),
+                    'account_update' => $this->handleAccountUpdate($value, $entryId),
+                    default => 0,
+                };
             }
         }
 
@@ -207,6 +210,250 @@ class WhatsappCloudService
         ];
     }
 
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleMessagesChange(array $value): int
+    {
+        $integration = $this->findIntegrationForWebhook($value);
+        if (! $integration) {
+            return 0;
+        }
+
+        $processed = 0;
+
+        foreach ($value['statuses'] ?? [] as $status) {
+            if (is_array($status)) {
+                $this->applyStatus($status);
+            }
+        }
+
+        $contacts = is_array($value['contacts'] ?? null) ? $value['contacts'] : [];
+
+        foreach ($value['messages'] ?? [] as $message) {
+            if (! is_array($message)) {
+                continue;
+            }
+
+            if ($this->storeIncomingMessage($integration, $message, $contacts)) {
+                $processed++;
+            }
+        }
+
+        return $processed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleHistoryChange(array $value, string $entryId): int
+    {
+        $integration = $this->findIntegrationForWebhook($value, $entryId);
+        if (! $integration) {
+            return 0;
+        }
+
+        $processed = 0;
+        $businessPhone = preg_replace('/\D+/', '', (string) ($value['metadata']['display_phone_number'] ?? $integration->metadata['display_phone_number'] ?? '')) ?? '';
+
+        foreach ($value['history'] ?? [] as $chunk) {
+            if (! is_array($chunk)) {
+                continue;
+            }
+
+            if (isset($chunk['errors'])) {
+                Log::info('WhatsApp history sync declined or failed', [
+                    'phone_number_id' => $integration->external_account_id,
+                    'errors' => $chunk['errors'],
+                ]);
+
+                continue;
+            }
+
+            foreach ($chunk['threads'] ?? [] as $thread) {
+                if (! is_array($thread)) {
+                    continue;
+                }
+
+                $participantId = $this->participantId(
+                    (string) ($thread['id'] ?? $thread['context']['wa_id'] ?? ''),
+                    (string) ($thread['context']['user_id'] ?? ''),
+                );
+                $username = trim((string) ($thread['context']['username'] ?? ''));
+
+                foreach ($thread['messages'] ?? [] as $message) {
+                    if (! is_array($message) || $participantId === '') {
+                        continue;
+                    }
+
+                    $from = preg_replace('/\D+/', '', (string) ($message['from'] ?? '')) ?? '';
+                    $outbound = $businessPhone !== '' && $from === $businessPhone;
+                    if ($from === '' && filled($message['from_user_id'] ?? null)) {
+                        $outbound = false;
+                    }
+
+                    if ($this->storeChatMessage(
+                        $integration,
+                        $participantId,
+                        $username !== '' ? $username : null,
+                        $message,
+                        $outbound ? 'outbound' : 'inbound',
+                    )) {
+                        $processed++;
+                    }
+                }
+            }
+        }
+
+        foreach ($value['messages'] ?? [] as $message) {
+            if (! is_array($message)) {
+                continue;
+            }
+
+            if ($this->storeIncomingMessage($integration, $message, is_array($value['contacts'] ?? null) ? $value['contacts'] : [])) {
+                $processed++;
+            }
+        }
+
+        foreach ($value['message_echoes'] ?? [] as $echo) {
+            if (is_array($echo) && $this->storeEchoMessage($integration, $echo)) {
+                $processed++;
+            }
+        }
+
+        return $processed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleEchoesChange(array $value, string $entryId): int
+    {
+        $integration = $this->findIntegrationForWebhook($value, $entryId);
+        if (! $integration) {
+            return 0;
+        }
+
+        $processed = 0;
+
+        foreach ($value['message_echoes'] ?? [] as $echo) {
+            if (is_array($echo) && $this->storeEchoMessage($integration, $echo)) {
+                $processed++;
+            }
+        }
+
+        return $processed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleContactsChange(array $value, string $entryId): int
+    {
+        $integration = $this->findIntegrationForWebhook($value, $entryId);
+        if (! $integration) {
+            return 0;
+        }
+
+        $processed = 0;
+
+        foreach ($value['state_sync'] ?? [] as $row) {
+            if (! is_array($row) || ($row['type'] ?? '') !== 'contact' || ($row['action'] ?? '') === 'remove') {
+                continue;
+            }
+
+            $contact = is_array($row['contact'] ?? null) ? $row['contact'] : [];
+            $participantId = $this->participantId(
+                (string) ($contact['phone_number'] ?? ''),
+                (string) ($contact['user_id'] ?? ''),
+            );
+            $name = trim((string) ($contact['full_name'] ?? $contact['first_name'] ?? ''));
+
+            if ($participantId === '' || $name === '') {
+                continue;
+            }
+
+            $updated = MessengerConversation::query()
+                ->where('company_id', $integration->company_id)
+                ->where('channel', IntegrationProvider::Whatsapp->value)
+                ->where('company_integration_id', $integration->id)
+                ->where('participant_id', $participantId)
+                ->where(function ($query) {
+                    $query->whereNull('participant_name')->orWhere('participant_name', '');
+                })
+                ->update(['participant_name' => $name]);
+
+            $processed += $updated;
+        }
+
+        return $processed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleAccountUpdate(array $value, string $entryId): int
+    {
+        $event = (string) ($value['event'] ?? '');
+        $wabaId = (string) ($value['waba_info']['waba_id'] ?? $entryId);
+
+        Log::info('WhatsApp account update', [
+            'event' => $event,
+            'waba_id' => $wabaId,
+        ]);
+
+        return 0;
+    }
+
+    /**
+     * @param  array<string, mixed>  $echo
+     */
+    protected function storeEchoMessage(CompanyIntegration $integration, array $echo): bool
+    {
+        $participantId = $this->participantId(
+            (string) ($echo['to'] ?? ''),
+            (string) ($echo['to_user_id'] ?? ''),
+        );
+
+        if ($participantId === '') {
+            return false;
+        }
+
+        return $this->storeChatMessage($integration, $participantId, null, $echo, 'outbound');
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    protected function findIntegrationForWebhook(array $value, string $entryId = ''): ?CompanyIntegration
+    {
+        $phoneNumberId = (string) ($value['metadata']['phone_number_id'] ?? '');
+        $integration = $this->findIntegrationByPhoneNumberId($phoneNumberId);
+
+        if ($integration) {
+            return $integration;
+        }
+
+        if ($entryId !== '') {
+            $integration = CompanyIntegration::query()
+                ->where('provider', IntegrationProvider::Whatsapp->value)
+                ->where('metadata->business_account_id', $entryId)
+                ->whereNotNull('api_token')
+                ->first();
+
+            if ($integration) {
+                return $integration;
+            }
+        }
+
+        Log::info('WhatsApp webhook ignored: no integration for phone number', [
+            'phone_number_id' => $phoneNumberId,
+            'entry_id' => $entryId,
+        ]);
+
+        return null;
+    }
+
     protected function findIntegrationByPhoneNumberId(string $phoneNumberId): ?CompanyIntegration
     {
         if ($phoneNumberId === '') {
@@ -218,6 +465,13 @@ class WhatsappCloudService
             ->where('external_account_id', $phoneNumberId)
             ->whereNotNull('api_token')
             ->first();
+    }
+
+    protected function participantId(string $phone, string $userId): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        return $digits !== '' ? $digits : trim($userId);
     }
 
     /**
@@ -247,7 +501,10 @@ class WhatsappCloudService
         array $contacts,
     ): bool {
         $externalId = (string) ($message['id'] ?? '');
-        $from = preg_replace('/\D+/', '', (string) ($message['from'] ?? '')) ?? '';
+        $from = $this->participantId(
+            (string) ($message['from'] ?? ''),
+            (string) ($message['from_user_id'] ?? ''),
+        );
 
         if ($externalId === '' || $from === '') {
             return false;
@@ -259,11 +516,39 @@ class WhatsappCloudService
                 continue;
             }
 
-            $waId = preg_replace('/\D+/', '', (string) ($contact['wa_id'] ?? '')) ?? '';
-            if ($waId === $from) {
-                $name = trim((string) ($contact['profile']['name'] ?? ''));
+            $contactId = $this->participantId(
+                (string) ($contact['wa_id'] ?? ''),
+                (string) ($contact['user_id'] ?? ''),
+            );
+            if ($contactId === $from) {
+                $name = trim((string) ($contact['profile']['name'] ?? $contact['profile']['username'] ?? ''));
                 break;
             }
+        }
+
+        return $this->storeChatMessage(
+            $integration,
+            $from,
+            $name !== '' ? $name : null,
+            $message,
+            'inbound',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     */
+    protected function storeChatMessage(
+        CompanyIntegration $integration,
+        string $participantId,
+        ?string $name,
+        array $message,
+        string $direction,
+    ): bool {
+        $externalId = (string) ($message['id'] ?? '');
+
+        if ($externalId === '' || $participantId === '') {
+            return false;
         }
 
         $conversation = MessengerConversation::query()->firstOrCreate(
@@ -271,18 +556,18 @@ class WhatsappCloudService
                 'company_id' => $integration->company_id,
                 'channel' => IntegrationProvider::Whatsapp->value,
                 'company_integration_id' => $integration->id,
-                'participant_id' => $from,
+                'participant_id' => $participantId,
             ],
             [
-                'participant_name' => $name !== '' ? $name : null,
-                'participant_username' => $from,
+                'participant_name' => $name,
+                'participant_username' => $participantId,
             ],
         );
 
-        if ($name !== '' && blank($conversation->participant_name)) {
+        if ($name && blank($conversation->participant_name)) {
             $conversation->update([
                 'participant_name' => $name,
-                'participant_username' => $from,
+                'participant_username' => $participantId,
             ]);
         }
 
@@ -297,21 +582,38 @@ class WhatsappCloudService
             return false;
         }
 
+        if ($direction === 'outbound') {
+            $absorbed = MessengerMessage::absorbOutboundEcho(
+                $conversation->id,
+                $this->messageBody($message),
+                $externalId,
+            );
+            if ($absorbed) {
+                return false;
+            }
+        }
+
         $sentAt = isset($message['timestamp'])
             ? Carbon::createFromTimestamp((int) $message['timestamp'])
             : now();
 
+        $status = $direction === 'outbound'
+            ? strtolower((string) ($message['history_context']['status'] ?? 'sent'))
+            : 'received';
+
         MessengerMessage::query()->create([
             'company_id' => $integration->company_id,
             'messenger_conversation_id' => $conversation->id,
-            'direction' => 'inbound',
+            'direction' => $direction,
             'external_id' => $externalId,
             'body' => $this->messageBody($message),
-            'status' => 'received',
+            'status' => $status !== '' ? $status : ($direction === 'outbound' ? 'sent' : 'received'),
             'sent_at' => $sentAt,
         ]);
 
-        $conversation->update(['last_message_at' => $sentAt]);
+        if (! $conversation->last_message_at || $sentAt->greaterThan($conversation->last_message_at)) {
+            $conversation->update(['last_message_at' => $sentAt]);
+        }
 
         return true;
     }
@@ -334,13 +636,15 @@ class WhatsappCloudService
         }
 
         $label = match ($type) {
-            'image' => __('Фото'),
+            'image', 'media_placeholder' => __('Фото'),
             'audio', 'voice' => __('Голосовое сообщение'),
             'video' => __('Видео'),
             'document' => __('Файл'),
             'sticker' => __('Стикер'),
             'location' => __('Геолокация'),
             'contacts' => __('Контакт'),
+            'revoke' => __('Сообщение удалено'),
+            'edit' => __('Сообщение изменено'),
             default => __('Сообщение'),
         };
 

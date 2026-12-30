@@ -292,6 +292,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::get('/integrations/meta/oauth/{provider}/select-page', [MetaOAuthController::class, 'selectPage'])->name('integrations.meta.oauth.select-page');
     Route::post('/integrations/meta/oauth/{provider}/select-page', [MetaOAuthController::class, 'storeSelectedPage'])->name('integrations.meta.oauth.select-page.store');
     Route::post('/integrations/whatsapp/connect', [IntegrationController::class, 'connectWhatsapp'])->name('integrations.whatsapp.connect');
+    Route::post('/integrations/whatsapp/embedded-signup', [IntegrationController::class, 'completeWhatsappEmbeddedSignup'])->name('integrations.whatsapp.embedded-signup');
     Route::put('/integrations/{provider}', [IntegrationController::class, 'update'])->name('integrations.update');
     Route::delete('/integrations/{provider}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
     Route::get('/tariffs', [TariffController::class, 'index'])->name('tariffs.index');

@@ -12,6 +12,7 @@ use App\Services\Shop\ShopIntegrationService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
+use App\Services\Whatsapp\WhatsappEmbeddedSignupService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -102,7 +103,7 @@ class IntegrationController extends Controller
                         return [
                             'id' => $row->id,
                             'label' => $provider === IntegrationProvider::Instagram
-                                ? ($meta['username'] ? '@'.$meta['username'] : ($meta['page_name'] ?? $meta['name'] ?? '#'.$row->id))
+                                ? (! empty($meta['username']) ? '@'.$meta['username'] : ($meta['page_name'] ?? $meta['name'] ?? '#'.$row->id))
                                 : ($meta['page_name'] ?? $meta['page_id'] ?? '#'.$row->id),
                             'page_name' => $meta['page_name'] ?? null,
                             'username' => $meta['username'] ?? null,
@@ -126,6 +127,7 @@ class IntegrationController extends Controller
 
             if ($provider === IntegrationProvider::Whatsapp) {
                 $item['env_ready'] = app(WhatsappCloudService::class)->envReady();
+                $item['embedded_signup'] = app(WhatsappEmbeddedSignupService::class)->frontendConfig();
 
                 if ($hasToken) {
                     $item['account'] = [
@@ -134,6 +136,7 @@ class IntegrationController extends Controller
                             ?? $metadata['phone_number_id']
                             ?? null,
                     ];
+                    $item['connected_via'] = $metadata['connected_via'] ?? null;
                 }
             }
 
@@ -419,6 +422,37 @@ class IntegrationController extends Controller
         CompanyIntegration::upsertForCompany($companyId, IntegrationProvider::Whatsapp->value, $connection);
 
         return back()->with('success', __('Официальный WhatsApp подключён. Номер в приложении WhatsApp Business не менялся.'));
+    }
+
+    public function completeWhatsappEmbeddedSignup(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string'],
+            'waba_id' => ['nullable', 'string'],
+            'phone_number_id' => ['nullable', 'string'],
+            'business_id' => ['nullable', 'string'],
+            'event' => ['nullable', 'string'],
+            'is_on_biz_app' => ['nullable', 'boolean'],
+            'messaging_account_ids' => ['nullable', 'array'],
+            'messaging_account_ids.*' => ['string'],
+        ]);
+
+        $companyId = (int) $request->user()->company_id;
+
+        try {
+            $connection = app(WhatsappEmbeddedSignupService::class)->connect($companyId, $validated);
+        } catch (\Throwable $e) {
+            return back()->withErrors([
+                'api_token' => $e->getMessage(),
+            ]);
+        }
+
+        $phone = (string) ($connection['metadata']['display_phone_number'] ?? '');
+        $coexistence = ($connection['metadata']['connected_via'] ?? '') === 'embedded_signup_coexistence';
+
+        return back()->with('success', $coexistence
+            ? __('WhatsApp :phone подключён. Номер остаётся в приложении WhatsApp Business на телефоне.', ['phone' => $phone !== '' ? $phone : ''])
+            : __('WhatsApp :phone подключён.', ['phone' => $phone !== '' ? $phone : '']));
     }
 
     public function destroy(Request $request, string $provider): RedirectResponse

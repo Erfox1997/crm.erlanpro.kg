@@ -1012,7 +1012,7 @@ class MessengerController extends Controller
                     $sentMessage = $this->wappi->sendMessage($integration, $conversation, (string) $validated['body']);
                 }
             } elseif ($conversation->channel === IntegrationProvider::Whatsapp->value) {
-                $integration = $this->whatsapp->integrationForCompany($companyId);
+                $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
                 }
@@ -1114,7 +1114,7 @@ class MessengerController extends Controller
                     return $this->messengerSendError($request, __('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
                 }
             } elseif ($conversation->channel === IntegrationProvider::Whatsapp->value) {
-                $integration = $this->whatsapp->integrationForCompany($companyId);
+                $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
                 }

@@ -882,10 +882,16 @@
     "newToken": "Новый токен",
     "apiTokenGeneric": "API токен",
     "whatsappOfficial": "WhatsApp официальный",
-    "whatsappOfficialDescription": "Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.",
+    "whatsappOfficialDescription": "Официальный WhatsApp Cloud API. Подключите номер WhatsApp Business и продолжайте пользоваться приложением на телефоне.",
+    "whatsappConnectHint": "Нажмите «Подключить WhatsApp», войдите в Facebook и выберите номер. Если номер уже есть в WhatsApp Business на телефоне, приложение продолжит работать.",
+    "whatsappConnect": "Подключить WhatsApp",
+    "whatsappConnecting": "Подключаем WhatsApp…",
+    "whatsappSignupMissing": "Не заданы настройки Embedded Signup: INSTAGRAM_APP_ID и WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID.",
+    "whatsappSignupCancelled": "Подключение WhatsApp отменено.",
+    "whatsappSignupFailed": "Не удалось открыть окно Meta. Проверьте домен crm.erlanpro.kg в Facebook Login for Business.",
     "whatsappTestHint": "Тестовый номер Meta. Основной номер в WhatsApp Business не подключается.",
     "whatsappConnectTest": "Подключить тестовый номер",
-    "whatsappRefresh": "Обновить подключение",
+    "whatsappRefresh": "Обновить тестовый номер",
     "whatsappTokenMissing": "В .env пустой WHATSAPP_ACCESS_TOKEN."
   },
   "shopSales": {

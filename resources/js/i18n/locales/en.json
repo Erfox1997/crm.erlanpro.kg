@@ -882,10 +882,16 @@
     "newToken": "New token",
     "apiTokenGeneric": "API token",
     "whatsappOfficial": "Official WhatsApp",
-    "whatsappOfficialDescription": "Official WhatsApp Cloud API. Meta test number, separate from Wappi.",
+    "whatsappOfficialDescription": "Official WhatsApp Cloud API. Connect your WhatsApp Business number and keep using the phone app.",
+    "whatsappConnectHint": "Click Connect WhatsApp, sign in with Facebook, and choose the number. If the number is already in the WhatsApp Business phone app, the app keeps working.",
+    "whatsappConnect": "Connect WhatsApp",
+    "whatsappConnecting": "Connecting WhatsApp…",
+    "whatsappSignupMissing": "Embedded Signup is not configured: INSTAGRAM_APP_ID and WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID.",
+    "whatsappSignupCancelled": "WhatsApp connection was cancelled.",
+    "whatsappSignupFailed": "Could not open the Meta window. Check that crm.erlanpro.kg is allowed in Facebook Login for Business.",
     "whatsappTestHint": "Meta test number. Your main WhatsApp Business number stays on the phone.",
     "whatsappConnectTest": "Connect test number",
-    "whatsappRefresh": "Refresh connection",
+    "whatsappRefresh": "Refresh test number",
     "whatsappTokenMissing": "WHATSAPP_ACCESS_TOKEN is empty in .env."
   },
   "shopSales": {

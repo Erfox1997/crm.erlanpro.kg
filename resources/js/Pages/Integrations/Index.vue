@@ -7,7 +7,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, reactive } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
@@ -218,12 +218,189 @@ function isWhatsappProvider(provider) {
 }
 
 const whatsappConnectForm = useForm({});
+const whatsappSignupForm = useForm({
+    code: '',
+    waba_id: '',
+    phone_number_id: '',
+    business_id: '',
+    event: '',
+    is_on_biz_app: false,
+    messaging_account_ids: [],
+});
+const whatsappSignupError = ref('');
+const whatsappSignupBusy = ref(false);
+const pendingSignup = {
+    code: '',
+    session: null,
+};
 
 function connectWhatsapp() {
     whatsappConnectForm.post(route('integrations.whatsapp.connect'), {
         preserveScroll: true,
     });
 }
+
+function whatsappSignupConfig(item) {
+    return item?.embedded_signup && typeof item.embedded_signup === 'object'
+        ? item.embedded_signup
+        : null;
+}
+
+function loadFacebookSdk(appId, version) {
+    return new Promise((resolve, reject) => {
+        const finish = () => {
+            if (!window.FB) {
+                reject(new Error('facebook-sdk'));
+                return;
+            }
+
+            window.FB.init({
+                appId,
+                autoLogAppEvents: true,
+                xfbml: true,
+                version,
+            });
+            resolve(window.FB);
+        };
+
+        if (window.FB) {
+            finish();
+            return;
+        }
+
+        window.fbAsyncInit = finish;
+
+        if (!document.getElementById('facebook-jssdk')) {
+            const script = document.createElement('script');
+            script.id = 'facebook-jssdk';
+            script.async = true;
+            script.src = 'https://connect.facebook.net/en_US/sdk.js';
+            script.onerror = () => reject(new Error('facebook-sdk'));
+            document.body.appendChild(script);
+        }
+    });
+}
+
+function submitWhatsappSignup() {
+    if (!pendingSignup.code || !pendingSignup.session || whatsappSignupForm.processing) {
+        return;
+    }
+
+    const session = pendingSignup.session;
+    const data = session.data && typeof session.data === 'object' ? session.data : {};
+    const accountIds = Array.isArray(data.messaging_account_ids)
+        ? data.messaging_account_ids
+        : (data.waba_id ? [data.waba_id] : []);
+
+    whatsappSignupForm.code = pendingSignup.code;
+    whatsappSignupForm.waba_id = data.waba_id || accountIds[0] || '';
+    whatsappSignupForm.phone_number_id = data.phone_number_id || '';
+    whatsappSignupForm.business_id = data.business_id || '';
+    whatsappSignupForm.event = session.event || '';
+    whatsappSignupForm.is_on_biz_app = Boolean(data.is_on_biz_app)
+        || session.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING';
+    whatsappSignupForm.messaging_account_ids = accountIds;
+    pendingSignup.code = '';
+    pendingSignup.session = null;
+    whatsappSignupBusy.value = false;
+
+    whatsappSignupForm.post(route('integrations.whatsapp.embedded-signup'), {
+        preserveScroll: true,
+        onError: () => {
+            whatsappSignupError.value = '';
+        },
+    });
+}
+
+function onEmbeddedSignupMessage(event) {
+    if (typeof event.origin !== 'string' || !event.origin.endsWith('facebook.com')) {
+        return;
+    }
+
+    let payload = event.data;
+    if (typeof payload === 'string') {
+        try {
+            payload = JSON.parse(payload);
+        } catch {
+            return;
+        }
+    }
+
+    if (!payload || payload.type !== 'WA_EMBEDDED_SIGNUP') {
+        return;
+    }
+
+    if (payload.event === 'CANCEL') {
+        whatsappSignupBusy.value = false;
+        whatsappSignupError.value = t('integrations.whatsappSignupCancelled');
+        pendingSignup.code = '';
+        pendingSignup.session = null;
+        return;
+    }
+
+    if (payload.event === 'ERROR') {
+        whatsappSignupBusy.value = false;
+        whatsappSignupError.value = payload.data?.error_message || t('integrations.whatsappSignupFailed');
+        pendingSignup.code = '';
+        pendingSignup.session = null;
+        return;
+    }
+
+    if (payload.event !== 'FINISH' && payload.event !== 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
+        return;
+    }
+
+    pendingSignup.session = payload;
+    submitWhatsappSignup();
+}
+
+async function connectWhatsappBusiness(item) {
+    const config = whatsappSignupConfig(item);
+    whatsappSignupError.value = '';
+
+    if (!config?.ready || !config.app_id || !config.config_id) {
+        whatsappSignupError.value = t('integrations.whatsappSignupMissing');
+        return;
+    }
+
+    whatsappSignupBusy.value = true;
+    pendingSignup.code = '';
+    pendingSignup.session = null;
+
+    try {
+        const FB = await loadFacebookSdk(config.app_id, config.graph_version || 'v25.0');
+        FB.login((response) => {
+            const code = response?.authResponse?.code;
+            if (!code) {
+                whatsappSignupBusy.value = false;
+                whatsappSignupError.value = t('integrations.whatsappSignupCancelled');
+                return;
+            }
+
+            pendingSignup.code = code;
+            submitWhatsappSignup();
+        }, {
+            config_id: config.config_id,
+            response_type: 'code',
+            override_default_response_type: true,
+            extras: {
+                version: 'v5',
+                setup: {},
+            },
+        });
+    } catch {
+        whatsappSignupBusy.value = false;
+        whatsappSignupError.value = t('integrations.whatsappSignupFailed');
+    }
+}
+
+onMounted(() => {
+    window.addEventListener('message', onEmbeddedSignupMessage);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('message', onEmbeddedSignupMessage);
+});
 
 function isTelegramProvider(provider) {
     return provider === 'telegram';
@@ -733,18 +910,18 @@ function wappiCanSave() {
                             class="mt-5 space-y-3"
                         >
                             <p class="text-sm text-slate-600">
-                                {{ t('integrations.whatsappTestHint') }}
+                                {{ t('integrations.whatsappConnectHint') }}
                             </p>
                             <InputError
-                                :message="whatsappConnectForm.errors.api_token"
+                                :message="whatsappSignupForm.errors.api_token || whatsappSignupError"
                             />
                             <div class="flex flex-wrap gap-2">
                                 <PrimaryButton
                                     type="button"
-                                    :disabled="whatsappConnectForm.processing || !item.env_ready"
-                                    @click="connectWhatsapp"
+                                    :disabled="whatsappSignupBusy || whatsappSignupForm.processing || !whatsappSignupConfig(item)?.ready"
+                                    @click="connectWhatsappBusiness(item)"
                                 >
-                                    {{ item.has_token ? t('integrations.whatsappRefresh') : t('integrations.whatsappConnectTest') }}
+                                    {{ whatsappSignupBusy || whatsappSignupForm.processing ? t('integrations.whatsappConnecting') : t('integrations.whatsappConnect') }}
                                 </PrimaryButton>
                                 <SecondaryButton
                                     v-if="item.has_token"
@@ -755,11 +932,37 @@ function wappiCanSave() {
                                 </SecondaryButton>
                             </div>
                             <p
-                                v-if="!item.env_ready"
+                                v-if="!whatsappSignupConfig(item)?.ready"
                                 class="text-xs text-amber-700"
                             >
-                                {{ t('integrations.whatsappTokenMissing') }}
+                                {{ t('integrations.whatsappSignupMissing') }}
                             </p>
+                            <details class="text-sm text-slate-500">
+                                <summary class="cursor-pointer">
+                                    {{ t('integrations.whatsappConnectTest') }}
+                                </summary>
+                                <p class="mt-2 text-sm text-slate-600">
+                                    {{ t('integrations.whatsappTestHint') }}
+                                </p>
+                                <InputError
+                                    class="mt-2"
+                                    :message="whatsappConnectForm.errors.api_token"
+                                />
+                                <SecondaryButton
+                                    class="mt-2"
+                                    type="button"
+                                    :disabled="whatsappConnectForm.processing || !item.env_ready"
+                                    @click="connectWhatsapp"
+                                >
+                                    {{ item.has_token ? t('integrations.whatsappRefresh') : t('integrations.whatsappConnectTest') }}
+                                </SecondaryButton>
+                                <p
+                                    v-if="!item.env_ready"
+                                    class="mt-2 text-xs text-amber-700"
+                                >
+                                    {{ t('integrations.whatsappTokenMissing') }}
+                                </p>
+                            </details>
                         </div>
 
                         <form

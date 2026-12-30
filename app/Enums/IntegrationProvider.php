@@ -32,8 +32,8 @@ enum IntegrationProvider: string
         return match ($this) {
             self::Wappi => 'WhatsApp через Wappi — входящие сообщения и чаты.',
             self::Whatsapp => app()->getLocale() === 'en'
-                ? 'Official WhatsApp Cloud API. Meta test number, separate from Wappi.'
-                : 'Официальный WhatsApp Cloud API. Тестовый номер Meta, отдельно от Wappi.',
+                ? 'Official WhatsApp Cloud API. Connect your WhatsApp Business number and keep using the phone app.'
+                : 'Официальный WhatsApp Cloud API. Подключите номер WhatsApp Business и продолжайте пользоваться приложением на телефоне.',
             self::Instagram => 'Direct-сообщения Instagram.',
             self::Telegram => 'Telegram-бот для личных сообщений клиентов.',
             self::Facebook => 'Messenger страницы Facebook.',
