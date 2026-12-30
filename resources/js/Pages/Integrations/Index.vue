@@ -217,7 +217,6 @@ function isWhatsappProvider(provider) {
     return provider === 'whatsapp';
 }
 
-const whatsappConnectForm = useForm({});
 const whatsappSignupForm = useForm({
     code: '',
     waba_id: '',
@@ -233,12 +232,6 @@ const pendingSignup = {
     code: '',
     session: null,
 };
-
-function connectWhatsapp() {
-    whatsappConnectForm.post(route('integrations.whatsapp.connect'), {
-        preserveScroll: true,
-    });
-}
 
 function whatsappSignupConfig(item) {
     return item?.embedded_signup && typeof item.embedded_signup === 'object'
@@ -494,7 +487,13 @@ function wappiCanSave() {
                                         {{ item.provider === 'whatsapp' ? t('integrations.whatsappOfficial') : item.name }}
                                     </h3>
                                     <span
-                                        v-if="item.has_token"
+                                        v-if="item.provider === 'whatsapp' && item.has_token && !item.has_real_number"
+                                        class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                                    >
+                                        {{ t('integrations.whatsappTestConnected') }}
+                                    </span>
+                                    <span
+                                        v-else-if="item.has_token"
                                         class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800"
                                     >
                                         {{ t('integrations.connected') }}
@@ -506,11 +505,14 @@ function wappiCanSave() {
                                         {{ t('integrations.disconnected') }}
                                     </span>
                                 </div>
-                                <p class="mt-1 text-sm text-slate-600">
-                                    {{ item.provider === 'whatsapp' ? t('integrations.whatsappOfficialDescription') : item.description }}
+                                <p
+                                    v-if="item.provider !== 'whatsapp'"
+                                    class="mt-1 text-sm text-slate-600"
+                                >
+                                    {{ item.description }}
                                 </p>
                                 <p
-                                    v-if="item.has_token && accountLabel(item)"
+                                    v-if="item.provider !== 'whatsapp' && item.has_token && accountLabel(item)"
                                     class="mt-2 text-sm font-medium text-slate-800"
                                 >
                                     {{ accountLabel(item) }}
@@ -909,9 +911,39 @@ function wappiCanSave() {
                             v-else-if="isWhatsappProvider(item.provider)"
                             class="mt-5 space-y-3"
                         >
-                            <p class="text-sm text-slate-600">
-                                {{ t('integrations.whatsappConnectHint') }}
-                            </p>
+                            <ul
+                                v-if="item.connections?.length"
+                                class="space-y-2 rounded-lg border border-slate-200 bg-white/70 p-3"
+                            >
+                                <li
+                                    v-for="connection in item.connections"
+                                    :key="connection.id"
+                                    class="flex items-center justify-between gap-3 text-sm"
+                                >
+                                    <span class="font-medium text-slate-800">
+                                        {{ connection.phone }}
+                                        <span
+                                            v-if="connection.name"
+                                            class="font-normal text-slate-500"
+                                        >
+                                            · {{ connection.name }}
+                                        </span>
+                                        <span
+                                            v-if="connection.is_test"
+                                            class="font-normal text-amber-700"
+                                        >
+                                            · {{ t('integrations.whatsappTestNumber') }}
+                                        </span>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="text-xs font-semibold text-red-600 hover:text-red-500"
+                                        @click="disconnect(item.provider, connection.id)"
+                                    >
+                                        {{ t('integrations.disconnect') }}
+                                    </button>
+                                </li>
+                            </ul>
                             <InputError
                                 :message="whatsappSignupForm.errors.api_token || whatsappSignupError"
                             />
@@ -923,13 +955,6 @@ function wappiCanSave() {
                                 >
                                     {{ whatsappSignupBusy || whatsappSignupForm.processing ? t('integrations.whatsappConnecting') : t('integrations.whatsappConnect') }}
                                 </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
                             </div>
                             <p
                                 v-if="!whatsappSignupConfig(item)?.ready"
@@ -937,32 +962,6 @@ function wappiCanSave() {
                             >
                                 {{ t('integrations.whatsappSignupMissing') }}
                             </p>
-                            <details class="text-sm text-slate-500">
-                                <summary class="cursor-pointer">
-                                    {{ t('integrations.whatsappConnectTest') }}
-                                </summary>
-                                <p class="mt-2 text-sm text-slate-600">
-                                    {{ t('integrations.whatsappTestHint') }}
-                                </p>
-                                <InputError
-                                    class="mt-2"
-                                    :message="whatsappConnectForm.errors.api_token"
-                                />
-                                <SecondaryButton
-                                    class="mt-2"
-                                    type="button"
-                                    :disabled="whatsappConnectForm.processing || !item.env_ready"
-                                    @click="connectWhatsapp"
-                                >
-                                    {{ item.has_token ? t('integrations.whatsappRefresh') : t('integrations.whatsappConnectTest') }}
-                                </SecondaryButton>
-                                <p
-                                    v-if="!item.env_ready"
-                                    class="mt-2 text-xs text-amber-700"
-                                >
-                                    {{ t('integrations.whatsappTokenMissing') }}
-                                </p>
-                            </details>
                         </div>
 
                         <form

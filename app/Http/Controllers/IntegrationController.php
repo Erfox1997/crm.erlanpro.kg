@@ -80,7 +80,7 @@ class IntegrationController extends Controller
                 IntegrationProvider::Google => $record !== null
                     && $record->hasUsableApiToken()
                     && filled($metadata['refresh_token'] ?? null),
-                IntegrationProvider::Instagram, IntegrationProvider::Facebook => $records->contains(
+                IntegrationProvider::Instagram, IntegrationProvider::Facebook, IntegrationProvider::Whatsapp => $records->contains(
                     fn (CompanyIntegration $item) => $item->hasUsableApiToken(),
                 ),
                 default => $record !== null && $record->hasUsableApiToken(),
@@ -128,15 +128,34 @@ class IntegrationController extends Controller
             if ($provider === IntegrationProvider::Whatsapp) {
                 $item['env_ready'] = app(WhatsappCloudService::class)->envReady();
                 $item['embedded_signup'] = app(WhatsappEmbeddedSignupService::class)->frontendConfig();
+                $item['connections'] = $records
+                    ->filter(fn (CompanyIntegration $row) => $row->hasUsableApiToken())
+                    ->sortByDesc('id')
+                    ->map(function (CompanyIntegration $row) {
+                        $meta = $row->safeMetadata();
+                        $phone = (string) ($meta['display_phone_number'] ?? '');
+                        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+                        $isTest = ($meta['connected_via'] ?? '') === 'cloud_api'
+                            || str_starts_with($digits, '1555');
 
-                if ($hasToken) {
+                        return [
+                            'id' => $row->id,
+                            'phone' => $phone !== '' ? $phone : ($meta['phone_number_id'] ?? '#'.$row->id),
+                            'name' => $meta['verified_name'] ?? null,
+                            'is_test' => $isTest,
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                $item['has_real_number'] = collect($item['connections'])->contains(
+                    fn (array $connection) => ! $connection['is_test'],
+                );
+
+                if ($item['connections'] !== []) {
                     $item['account'] = [
-                        'name' => $metadata['display_phone_number']
-                            ?? $metadata['verified_name']
-                            ?? $metadata['phone_number_id']
-                            ?? null,
+                        'name' => $item['connections'][0]['phone'],
                     ];
-                    $item['connected_via'] = $metadata['connected_via'] ?? null;
                 }
             }
 
@@ -469,7 +488,7 @@ class IntegrationController extends Controller
 
         if (
             $integrationId
-            && in_array($integrationProvider, [IntegrationProvider::Instagram, IntegrationProvider::Facebook], true)
+            && in_array($integrationProvider, [IntegrationProvider::Instagram, IntegrationProvider::Facebook, IntegrationProvider::Whatsapp], true)
         ) {
             $query->whereKey($integrationId);
         }
