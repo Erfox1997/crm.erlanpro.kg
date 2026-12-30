@@ -16,6 +16,7 @@ class CommercialProposal extends Model
         'items',
         'total_amount',
         'discount_percent',
+        'adjustment_type',
         'issued_on',
     ];
 

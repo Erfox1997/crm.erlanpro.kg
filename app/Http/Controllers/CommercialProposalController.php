@@ -90,12 +90,14 @@ class CommercialProposalController extends Controller
         $validated = $request->validate([
             'counterparty_name' => 'nullable|string|max:180',
             'photo' => 'required|file|mimes:jpeg,jpg,png,webp,gif|max:16384',
-            'discount_percent' => 'nullable|numeric|min:0|max:100',
+            'discount_percent' => 'nullable|numeric|min:0|max:500',
+            'adjustment_type' => 'nullable|in:discount,markup',
             'manager_user_id' => 'required|integer',
             'issued_on' => 'required|date',
         ]);
         $manager = $this->managerForCompany($companyId, (int) $validated['manager_user_id']);
-        $discount = round((float) ($validated['discount_percent'] ?? 0), 2);
+        $adjustmentType = $this->adjustmentType($validated['adjustment_type'] ?? 'discount');
+        $discount = $this->adjustmentPercent($adjustmentType, $validated['discount_percent'] ?? 0);
         $issuedOn = Carbon::parse($validated['issued_on'])->startOfDay();
 
         $integration = $this->chatGpt->integrationForCompany($companyId);
@@ -141,8 +143,9 @@ class CommercialProposalController extends Controller
             'number' => 'черновик',
             'counterparty_name' => trim((string) ($validated['counterparty_name'] ?? '')) ?: null,
             'items' => $items,
-            'total_amount' => $this->discountedTotal($items, $discount),
+            'total_amount' => $this->adjustedTotal($items, $discount, $adjustmentType),
             'discount_percent' => $discount,
+            'adjustment_type' => $adjustmentType,
             'issued_on' => $issuedOn->toDateString(),
         ]);
 
@@ -161,19 +164,22 @@ class CommercialProposalController extends Controller
         abort_unless((int) $proposal->company_id === $companyId, 404);
 
         $validated = $request->validate([
-            'discount_percent' => 'required|numeric|min:0|max:100',
+            'discount_percent' => 'required|numeric|min:0|max:500',
+            'adjustment_type' => 'required|in:discount,markup',
             'manager_user_id' => 'required|integer',
             'issued_on' => 'required|date',
         ]);
 
         $manager = $this->managerForCompany($companyId, (int) $validated['manager_user_id']);
-        $discount = round((float) $validated['discount_percent'], 2);
+        $adjustmentType = $this->adjustmentType($validated['adjustment_type']);
+        $discount = $this->adjustmentPercent($adjustmentType, $validated['discount_percent']);
 
         $proposal->update([
             'discount_percent' => $discount,
+            'adjustment_type' => $adjustmentType,
             'manager_user_id' => $manager->id,
             'issued_on' => Carbon::parse($validated['issued_on'])->toDateString(),
-            'total_amount' => $this->discountedTotal($proposal->items ?? [], $discount),
+            'total_amount' => $this->adjustedTotal($proposal->items ?? [], $discount, $adjustmentType),
         ]);
 
         return back()->with('success', __('Коммерческое предложение обновлено.'));
@@ -195,12 +201,36 @@ class CommercialProposalController extends Controller
         return $manager;
     }
 
+    private function adjustmentType(mixed $type): string
+    {
+        return $type === 'markup' ? 'markup' : 'discount';
+    }
+
+    private function adjustmentPercent(string $type, mixed $percent): float
+    {
+        $value = round(max(0, (float) $percent), 2);
+        $max = $type === 'markup' ? 500 : 100;
+
+        if ($value > $max) {
+            throw ValidationException::withMessages([
+                'discount_percent' => $type === 'markup'
+                    ? __('Надбавка не может быть больше 500%.')
+                    : __('Скидка не может быть больше 100%.'),
+            ]);
+        }
+
+        return $value;
+    }
+
     /**
      * @param  list<array<string, mixed>>  $items
      */
-    private function discountedTotal(array $items, float $percent): float
+    private function adjustedTotal(array $items, float $percent, string $type): float
     {
-        $factor = (100 - max(0, min(100, $percent))) / 100;
+        $safe = max(0, $percent);
+        $factor = $type === 'markup'
+            ? (100 + min(500, $safe)) / 100
+            : (100 - min(100, $safe)) / 100;
         $total = 0.0;
 
         foreach ($items as $item) {
@@ -244,6 +274,7 @@ class CommercialProposalController extends Controller
             'items' => $proposal->items ?? [],
             'total_amount' => (float) $proposal->total_amount,
             'discount_percent' => (float) $proposal->discount_percent,
+            'adjustment_type' => $proposal->adjustment_type === 'markup' ? 'markup' : 'discount',
             'manager_user_id' => $proposal->manager_user_id,
             'manager_name' => $proposal->manager?->name ?? '',
             'issued_on' => $issued?->format('Y-m-d'),

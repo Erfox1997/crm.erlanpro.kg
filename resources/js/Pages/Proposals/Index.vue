@@ -57,11 +57,10 @@ const logoPreview = ref('');
 const photoPreview = ref('');
 const photoName = ref('');
 
-const discountPresets = [0, 5, 7, 10, 12, 15, 20];
-const generateDiscountChoice = ref(0);
-const generateDiscountCustom = ref('');
-const detailDiscountChoice = ref(0);
-const detailDiscountCustom = ref('');
+const generateAdjustmentType = ref('discount');
+const generateAdjustmentPercent = ref('');
+const detailAdjustmentType = ref('discount');
+const detailAdjustmentPercent = ref('');
 const detailManagerId = ref('');
 const detailIssuedOn = ref('');
 const savingDetails = ref(false);
@@ -70,22 +69,22 @@ const generateForm = useForm({
     counterparty_name: '',
     photo: null,
     discount_percent: 0,
+    adjustment_type: 'discount',
     manager_user_id: props.defaultManagerId || '',
     issued_on: props.today || '',
 });
 
-function resolvePercent(choice, custom) {
-    if (choice === 'custom') {
-        const value = Number(custom);
+function adjustmentPercent(value, type) {
+    const number = Number(value);
+    const safe = Number.isFinite(number) ? Math.max(0, number) : 0;
+    const max = type === 'markup' ? 500 : 100;
 
-        return Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-    }
-
-    return Number(choice) || 0;
+    return Math.min(max, safe);
 }
 
-function discountItems(items, percent) {
-    const factor = (100 - Math.min(100, Math.max(0, Number(percent) || 0))) / 100;
+function adjustItems(items, percent, type) {
+    const safe = adjustmentPercent(percent, type);
+    const factor = type === 'markup' ? (100 + safe) / 100 : (100 - safe) / 100;
 
     return (items || []).map((item) => {
         const price = Math.round(Number(item.price) * factor * 100) / 100;
@@ -123,20 +122,14 @@ watch(selected, (proposal) => {
         return;
     }
 
-    const percent = Number(proposal.discount_percent) || 0;
-    if (discountPresets.includes(percent)) {
-        detailDiscountChoice.value = percent;
-        detailDiscountCustom.value = '';
-    } else {
-        detailDiscountChoice.value = 'custom';
-        detailDiscountCustom.value = String(percent);
-    }
+    detailAdjustmentType.value = proposal.adjustment_type === 'markup' ? 'markup' : 'discount';
+    detailAdjustmentPercent.value = String(Number(proposal.discount_percent) || 0);
     detailManagerId.value = proposal.manager_user_id ? String(proposal.manager_user_id) : '';
     detailIssuedOn.value = proposal.issued_on || '';
 }, { immediate: true });
 
-const sheetPercent = computed(() => resolvePercent(detailDiscountChoice.value, detailDiscountCustom.value));
-const sheetItems = computed(() => discountItems(selected.value?.items || [], sheetPercent.value));
+const sheetPercent = computed(() => adjustmentPercent(detailAdjustmentPercent.value, detailAdjustmentType.value));
+const sheetItems = computed(() => adjustItems(selected.value?.items || [], sheetPercent.value, detailAdjustmentType.value));
 const sheetTotal = computed(() => sheetItems.value.reduce((sum, item) => sum + item.sum, 0));
 const sheetManager = computed(() => {
     const found = props.managers.find((manager) => String(manager.id) === String(detailManagerId.value));
@@ -235,7 +228,8 @@ onUnmounted(() => {
 });
 
 function generate() {
-    generateForm.discount_percent = resolvePercent(generateDiscountChoice.value, generateDiscountCustom.value);
+    generateForm.adjustment_type = generateAdjustmentType.value === 'markup' ? 'markup' : 'discount';
+    generateForm.discount_percent = adjustmentPercent(generateAdjustmentPercent.value, generateForm.adjustment_type);
     generateForm.post(route('proposals.store'), {
         forceFormData: true,
         preserveScroll: true,
@@ -258,6 +252,7 @@ function saveDetails() {
     savingDetails.value = true;
     router.put(route('proposals.update', selected.value.id), {
         discount_percent: sheetPercent.value,
+        adjustment_type: detailAdjustmentType.value === 'markup' ? 'markup' : 'discount',
         manager_user_id: detailManagerId.value,
         issued_on: detailIssuedOn.value,
     }, {
@@ -371,27 +366,26 @@ async function downloadPdf() {
                                 />
                             </div>
                             <div>
-                                <InputLabel value="Скидка" />
-                                <select
-                                    v-model="generateDiscountChoice"
-                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm"
-                                >
-                                    <option :value="0">Без скидки</option>
-                                    <option v-for="percent in discountPresets.filter((value) => value > 0)" :key="percent" :value="percent">
-                                        {{ percent }}%
-                                    </option>
-                                    <option value="custom">Своя</option>
-                                </select>
-                                <input
-                                    v-if="generateDiscountChoice === 'custom'"
-                                    v-model="generateDiscountCustom"
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    class="mt-2 block w-full rounded-md border-slate-300 text-sm shadow-sm"
-                                    placeholder="%"
-                                >
+                                <InputLabel value="Скидка или надбавка" />
+                                <div class="mt-1 grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+                                    <select
+                                        v-model="generateAdjustmentType"
+                                        class="block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                    >
+                                        <option value="discount">Скидка</option>
+                                        <option value="markup">Надбавка</option>
+                                    </select>
+                                    <input
+                                        v-model="generateAdjustmentPercent"
+                                        type="number"
+                                        min="0"
+                                        :max="generateAdjustmentType === 'markup' ? 500 : 100"
+                                        step="0.01"
+                                        class="block w-full rounded-md border-slate-300 text-sm shadow-sm"
+                                        placeholder="%"
+                                    >
+                                </div>
+                                <InputError class="mt-2" :message="generateForm.errors.discount_percent || generateForm.errors.adjustment_type" />
                             </div>
                             <div>
                                 <InputLabel value="Менеджер" />
@@ -466,28 +460,27 @@ async function downloadPdf() {
                         Загрузите фото списка товаров.
                     </div>
                     <template v-else>
-                        <div class="mb-4 grid gap-3 sm:grid-cols-4">
-                            <label class="text-xs text-slate-500">
-                                Скидка
-                                <select
-                                    v-model="detailDiscountChoice"
-                                    class="mt-1 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
-                                >
-                                    <option :value="0">Без скидки</option>
-                                    <option v-for="percent in discountPresets.filter((value) => value > 0)" :key="`saved-${percent}`" :value="percent">
-                                        {{ percent }}%
-                                    </option>
-                                    <option value="custom">Своя</option>
-                                </select>
-                                <input
-                                    v-if="detailDiscountChoice === 'custom'"
-                                    v-model="detailDiscountCustom"
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    class="mt-2 block w-full rounded-lg border-slate-200 text-sm text-slate-900"
-                                >
+                        <div class="mb-4 grid gap-3 sm:grid-cols-5">
+                            <label class="text-xs text-slate-500 sm:col-span-2">
+                                Скидка или надбавка
+                                <div class="mt-1 grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+                                    <select
+                                        v-model="detailAdjustmentType"
+                                        class="block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                    >
+                                        <option value="discount">Скидка</option>
+                                        <option value="markup">Надбавка</option>
+                                    </select>
+                                    <input
+                                        v-model="detailAdjustmentPercent"
+                                        type="number"
+                                        min="0"
+                                        :max="detailAdjustmentType === 'markup' ? 500 : 100"
+                                        step="0.01"
+                                        class="block w-full rounded-lg border-slate-200 text-sm text-slate-900"
+                                        placeholder="%"
+                                    >
+                                </div>
                             </label>
                             <label class="text-xs text-slate-500">
                                 Менеджер
