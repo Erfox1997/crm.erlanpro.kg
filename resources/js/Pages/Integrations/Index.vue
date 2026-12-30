@@ -1,6 +1,7 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import IntegrationProviderIcon from '@/Components/IntegrationProviderIcon.vue';
+import Modal from '@/Components/Modal.vue';
 import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -60,10 +61,36 @@ const integrationItems = computed(() => asList(props.integrations));
 const modelOptions = computed(() => asList(props.chatGptModels));
 
 const page = usePage();
+const selectedProvider = ref(null);
+const selectedItem = computed(() =>
+    integrationItems.value.find((item) => item.provider === selectedProvider.value) ?? null,
+);
 const showManualToken = reactive({
     instagram: false,
     facebook: false,
 });
+
+function openIntegration(provider) {
+    selectedProvider.value = provider;
+}
+
+function closeIntegration() {
+    selectedProvider.value = null;
+    showManualToken.instagram = false;
+    showManualToken.facebook = false;
+}
+
+function providerTitle(item) {
+    return item.provider === 'whatsapp' ? t('integrations.whatsappOfficial') : item.name;
+}
+
+function statusLabel(item) {
+    if (item.provider === 'whatsapp' && item.has_token && !item.has_real_number) {
+        return t('integrations.whatsappTestConnected');
+    }
+
+    return item.has_token ? t('integrations.connected') : t('integrations.disconnected');
+}
 
 const tokenInputs = reactive(
     Object.fromEntries(
@@ -111,17 +138,6 @@ const forms = reactive(
         ]),
     ),
 );
-
-const providerAccent = {
-    wappi: 'border-emerald-200 bg-emerald-50/40',
-    whatsapp: 'border-emerald-300 bg-emerald-50/70',
-    instagram: 'border-pink-200 bg-pink-50/40',
-    telegram: 'border-sky-200 bg-sky-50/40',
-    facebook: 'border-blue-200 bg-blue-50/40',
-    google: 'border-red-200 bg-red-50/30',
-    chatgpt: 'border-teal-200 bg-teal-50/40',
-    shop: 'border-amber-200 bg-amber-50/40',
-};
 
 function saveToken(provider) {
     const form = forms[provider];
@@ -173,36 +189,6 @@ function disconnect(provider, integrationId = null) {
     router.delete(url, {
         preserveScroll: true,
     });
-}
-
-function accountLabel(item) {
-    if (Array.isArray(item.connections) && item.connections.length > 1) {
-        return t('integrations.pagesConnected', { count: item.connections.length });
-    }
-
-    if (!item.account) {
-        return null;
-    }
-
-    if (item.account.username) {
-        return `@${item.account.username}`;
-    }
-
-    if (item.account.email) {
-        return item.account.email;
-    }
-
-    if (item.account.page_name) {
-        return item.account.page_name;
-    }
-
-    if (item.account.profile_id) {
-        return item.account.name
-            ? `${item.account.name} · ${item.account.profile_id}`
-            : item.account.profile_id;
-    }
-
-    return item.account.name;
 }
 
 function isMetaProvider(provider) {
@@ -449,573 +435,422 @@ function wappiCanSave() {
     <Head :title="title" />
 
     <AuthenticatedLayout>
-        <div class="px-4 py-5 sm:px-6 lg:px-8">
-            <div class="mx-auto max-w-4xl">
-                <h1 class="mb-5 text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
+        <div class="px-4 py-6 sm:px-6 lg:px-8">
+            <div class="mx-auto max-w-5xl">
+                <h1 class="mb-6 text-[26px] font-bold tracking-tight text-slate-900">{{ title }}</h1>
+
                 <div
                     v-if="loadError"
-                    class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+                    class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
                 >
                     {{ loadError }}
                 </div>
 
                 <div
                     v-if="page.props.flash?.success"
-                    class="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+                    class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
                 >
                     {{ page.props.flash.success }}
                 </div>
 
-                <div class="grid gap-6">
-                    <section
+                <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    <button
                         v-for="item in integrationItems"
                         :key="item.provider"
-                        class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-900/5"
-                        :class="providerAccent[item.provider]"
+                        type="button"
+                        class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md"
+                        @click="openIntegration(item.provider)"
                     >
-                        <div class="flex min-w-0 gap-4">
-                            <IntegrationProviderIcon
-                                :provider="item.provider"
-                            />
-                            <div class="min-w-0 flex-1">
-                                <div
-                                    class="flex flex-wrap items-center gap-2"
-                                >
-                                    <h3
-                                        class="text-lg font-semibold text-slate-900"
-                                    >
-                                        {{ item.provider === 'whatsapp' ? t('integrations.whatsappOfficial') : item.name }}
-                                    </h3>
-                                    <span
-                                        v-if="item.provider === 'whatsapp' && item.has_token && !item.has_real_number"
-                                        class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-                                    >
-                                        {{ t('integrations.whatsappTestConnected') }}
-                                    </span>
-                                    <span
-                                        v-else-if="item.has_token"
-                                        class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800"
-                                    >
-                                        {{ t('integrations.connected') }}
-                                    </span>
-                                    <span
-                                        v-else
-                                        class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600"
-                                    >
-                                        {{ t('integrations.disconnected') }}
-                                    </span>
-                                </div>
-                                <p
-                                    v-if="item.provider !== 'whatsapp'"
-                                    class="mt-1 text-sm text-slate-600"
-                                >
-                                    {{ item.description }}
-                                </p>
-                                <p
-                                    v-if="item.provider !== 'whatsapp' && item.has_token && accountLabel(item)"
-                                    class="mt-2 text-sm font-medium text-slate-800"
-                                >
-                                    {{ accountLabel(item) }}
-                                </p>
-                            </div>
-                        </div>
-
-                        <InputError
-                            v-if="isMetaProvider(item.provider) || isGoogleProvider(item.provider)"
-                            class="mt-4"
-                            :message="page.props.errors?.[item.provider]"
-                        />
-
-                        <div
-                            v-if="isGoogleProvider(item.provider)"
-                            class="mt-5 space-y-3"
-                        >
-                            <div class="flex flex-wrap gap-2">
-                                <a
-                                    :href="item.oauth_url"
-                                    class="inline-flex items-center rounded-md border border-transparent bg-[#4285F4] px-4 py-2 text-xs font-semibold uppercase tracking-widest text-white transition hover:bg-[#3367d6]"
-                                >
-                                    {{ item.has_token ? t('integrations.reconnect') : t('integrations.connectGoogle') }}
-                                </a>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </div>
-
-                        <div
-                            v-else-if="isMetaProvider(item.provider)"
-                            class="mt-5 space-y-3"
-                        >
-                            <div class="flex flex-wrap gap-2">
-                                <a
-                                    :href="item.oauth_url"
-                                    class="inline-flex items-center rounded-md border border-transparent bg-indigo-600 px-4 py-2 text-xs font-semibold uppercase tracking-widest text-white transition hover:bg-indigo-500"
-                                >
-                                    {{ item.has_token ? t('integrations.addPage') : t('integrations.connect') }}
-                                </a>
-                                <SecondaryButton
-                                    v-if="item.has_token && !(item.connections?.length > 1)"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-
-                            <ul
-                                v-if="item.connections?.length"
-                                class="space-y-2 rounded-lg border border-slate-200 bg-white/70 p-3"
+                        <IntegrationProviderIcon :provider="item.provider" />
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-[15px] font-semibold text-slate-900">
+                                {{ providerTitle(item) }}
+                            </span>
+                            <span
+                                class="mt-1 inline-flex items-center gap-1.5 text-xs font-medium"
+                                :class="item.has_token ? (item.provider === 'whatsapp' && !item.has_real_number ? 'text-amber-700' : 'text-emerald-700') : 'text-slate-400'"
                             >
-                                <li
-                                    v-for="connection in item.connections"
-                                    :key="connection.id"
-                                    class="flex items-center justify-between gap-3 text-sm"
-                                >
-                                    <span class="font-medium text-slate-800">
-                                        {{ connection.label }}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        class="text-xs font-semibold text-red-600 hover:text-red-500"
-                                        @click="disconnect(item.provider, connection.id)"
-                                    >
-                                        {{ t('integrations.disconnect') }}
-                                    </button>
-                                </li>
-                            </ul>
-
-                            <button
-                                type="button"
-                                class="text-xs text-slate-500 hover:text-slate-700"
-                                @click="showManualToken[item.provider] = !showManualToken[item.provider]"
-                            >
-                                {{ showManualToken[item.provider] ? t('common.hide') : t('integrations.manualToken') }}
-                            </button>
-
-                            <form
-                                v-if="showManualToken[item.provider]"
-                                class="space-y-3 border-t border-slate-200 pt-3"
-                                @submit.prevent="saveToken(item.provider)"
-                            >
-                                <div>
-                                    <InputLabel
-                                        :for="'token_' + item.provider"
-                                        :value="t('integrations.token')"
-                                    />
-                                    <TextInput
-                                        :id="'token_' + item.provider"
-                                        v-model="tokenInputs[item.provider]"
-                                        type="password"
-                                        class="mt-1 block w-full font-mono text-sm"
-                                        placeholder="EAA..."
-                                        autocomplete="off"
-                                    />
-                                    <InputError
-                                        class="mt-2"
-                                        :message="forms[item.provider]?.errors?.api_token"
-                                    />
-                                </div>
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="
-                                        forms[item.provider]?.processing ||
-                                        !tokenInputs[item.provider]?.trim()
-                                    "
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                            </form>
-                        </div>
-
-                        <form
-                            v-else-if="isWappiProvider(item.provider)"
-                            class="mt-5 space-y-4"
-                            @submit.prevent="saveWappi()"
-                        >
-                            <div>
-                                <InputLabel
-                                    for="wappi_api_token"
-                                    :value="t('integrations.apiToken')"
+                                <span
+                                    class="h-1.5 w-1.5 rounded-full"
+                                    :class="item.has_token ? (item.provider === 'whatsapp' && !item.has_real_number ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-slate-300'"
                                 />
-                                <TextInput
-                                    id="wappi_api_token"
-                                    v-model="tokenInputs.wappi"
-                                    type="password"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    :placeholder="
-                                        item.has_token
-                                            ? t('integrations.newApiToken')
-                                            : t('integrations.wappiTokenHint')
-                                    "
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.wappi?.errors?.api_token"
-                                />
-                            </div>
-
-                            <div>
-                                <InputLabel
-                                    for="wappi_profile_id"
-                                    :value="t('integrations.profileId')"
-                                />
-                                <TextInput
-                                    id="wappi_profile_id"
-                                    v-model="profileIdInputs.wappi"
-                                    type="text"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    placeholder="497962cd-95e5"
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.wappi?.errors?.profile_id"
-                                />
-                            </div>
-
-                            <div
-                                v-if="wappiWebhookUrl"
-                                class="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-xs text-emerald-900"
-                            >
-                                <p class="font-medium">
-                                    {{ t('integrations.webhookAuto') }}
-                                </p>
-                                <p class="mt-1 break-all font-mono text-[11px] text-emerald-800">
-                                    {{ wappiWebhookUrl }}
-                                </p>
-                            </div>
-
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="!wappiCanSave()"
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </form>
-
-                        <form
-                            v-else-if="isTelegramProvider(item.provider)"
-                            class="mt-5 space-y-4"
-                            @submit.prevent="saveToken(item.provider)"
-                        >
-                            <div>
-                                <InputLabel
-                                    for="telegram_api_token"
-                                    :value="t('integrations.botToken')"
-                                />
-                                <TextInput
-                                    id="telegram_api_token"
-                                    v-model="tokenInputs.telegram"
-                                    type="password"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    :placeholder="
-                                        item.has_token
-                                            ? t('integrations.newBotToken')
-                                            : t('integrations.botFatherHint')
-                                    "
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.telegram?.errors?.api_token"
-                                />
-                            </div>
-
-                            <div
-                                v-if="item.webhook_url"
-                                class="rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2.5 text-xs text-sky-900"
-                            >
-                                <p class="font-medium">
-                                    {{ t('integrations.webhookAuto') }}
-                                </p>
-                                <p class="mt-1 break-all font-mono text-[11px] text-sky-800">
-                                    {{ item.webhook_url }}
-                                </p>
-                            </div>
-
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="
-                                        forms.telegram?.processing ||
-                                        !tokenInputs.telegram?.trim()
-                                    "
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </form>
-
-                        <form
-                            v-else-if="isShopProvider(item.provider)"
-                            class="mt-5 space-y-4"
-                            @submit.prevent="saveShop()"
-                        >
-                            <div>
-                                <InputLabel
-                                    for="shop_url"
-                                    :value="t('integrations.shopUrl')"
-                                />
-                                <TextInput
-                                    id="shop_url"
-                                    v-model="shopUrlInputs.shop"
-                                    type="url"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    placeholder="https://mag.ulan.kg"
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.shop?.errors?.shop_url"
-                                />
-                            </div>
-
-                            <div>
-                                <InputLabel
-                                    for="shop_api_token"
-                                    :value="t('integrations.apiKey')"
-                                />
-                                <TextInput
-                                    id="shop_api_token"
-                                    v-model="tokenInputs.shop"
-                                    type="password"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    :placeholder="
-                                        item.has_token
-                                            ? t('integrations.newShopKey')
-                                            : t('integrations.shopKeyPh')
-                                    "
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.shop?.errors?.api_token"
-                                />
-                            </div>
-
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="!shopCanSave()"
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </form>
-
-                        <form
-                            v-else-if="isChatGptProvider(item.provider)"
-                            class="mt-5 space-y-4"
-                            @submit.prevent="saveToken(item.provider)"
-                        >
-                            <div>
-                                <InputLabel
-                                    for="chatgpt_api_token"
-                                    :value="t('integrations.openaiKey')"
-                                />
-                                <TextInput
-                                    id="chatgpt_api_token"
-                                    v-model="tokenInputs.chatgpt"
-                                    type="password"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    :placeholder="
-                                        item.has_token
-                                            ? t('integrations.openaiLeaveEmpty')
-                                            : 'sk-...'
-                                    "
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.chatgpt?.errors?.api_token"
-                                />
-                            </div>
-
-                            <div>
-                                <InputLabel
-                                    for="chatgpt_model"
-                                    :value="t('integrations.model')"
-                                />
-                                <select
-                                    id="chatgpt_model"
-                                    v-model="chatGptModelInput.chatgpt"
-                                    class="mt-1 block w-full rounded-md border-gray-300 font-mono text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
-                                >
-                                    <option
-                                        v-for="model in modelOptions"
-                                        :key="model"
-                                        :value="model"
-                                    >
-                                        {{ model }}
-                                    </option>
-                                    <option
-                                        v-if="item.model && !modelOptions.includes(item.model)"
-                                        :value="item.model"
-                                    >
-                                        {{ item.model }}
-                                    </option>
-                                </select>
-                                <InputError
-                                    class="mt-2"
-                                    :message="forms.chatgpt?.errors?.model"
-                                />
-                            </div>
-
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="!chatGptCanSave(item)"
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </form>
-
-                        <div
-                            v-else-if="isWhatsappProvider(item.provider)"
-                            class="mt-5 space-y-3"
-                        >
-                            <ul
-                                v-if="item.connections?.length"
-                                class="space-y-2 rounded-lg border border-slate-200 bg-white/70 p-3"
-                            >
-                                <li
-                                    v-for="connection in item.connections"
-                                    :key="connection.id"
-                                    class="flex items-center justify-between gap-3 text-sm"
-                                >
-                                    <span class="font-medium text-slate-800">
-                                        {{ connection.phone }}
-                                        <span
-                                            v-if="connection.name"
-                                            class="font-normal text-slate-500"
-                                        >
-                                            · {{ connection.name }}
-                                        </span>
-                                        <span
-                                            v-if="connection.is_test"
-                                            class="font-normal text-amber-700"
-                                        >
-                                            · {{ t('integrations.whatsappTestNumber') }}
-                                        </span>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        class="text-xs font-semibold text-red-600 hover:text-red-500"
-                                        @click="disconnect(item.provider, connection.id)"
-                                    >
-                                        {{ t('integrations.disconnect') }}
-                                    </button>
-                                </li>
-                            </ul>
-                            <InputError
-                                :message="whatsappSignupForm.errors.api_token || whatsappSignupError"
-                            />
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="button"
-                                    :disabled="whatsappSignupBusy || whatsappSignupForm.processing || !whatsappSignupConfig(item)?.ready"
-                                    @click="connectWhatsappBusiness(item)"
-                                >
-                                    {{ whatsappSignupBusy || whatsappSignupForm.processing ? t('integrations.whatsappConnecting') : t('integrations.whatsappConnect') }}
-                                </PrimaryButton>
-                            </div>
-                            <p
-                                v-if="!whatsappSignupConfig(item)?.ready"
-                                class="text-xs text-amber-700"
-                            >
-                                {{ t('integrations.whatsappSignupMissing') }}
-                            </p>
-                        </div>
-
-                        <form
-                            v-else-if="!isMetaProvider(item.provider) && !isGoogleProvider(item.provider)"
-                            class="mt-5 space-y-4"
-                            @submit.prevent="saveToken(item.provider)"
-                        >
-                            <div>
-                                <InputLabel
-                                    :for="'token_' + item.provider"
-                                    :value="t('integrations.apiTokenGeneric')"
-                                />
-                                <TextInput
-                                    :id="'token_' + item.provider"
-                                    v-model="tokenInputs[item.provider]"
-                                    type="password"
-                                    class="mt-1 block w-full font-mono text-sm"
-                                    :placeholder="
-                                        item.has_token
-                                            ? t('integrations.newToken')
-                                            : t('integrations.apiTokenGeneric')
-                                    "
-                                    autocomplete="off"
-                                />
-                                <InputError
-                                    class="mt-2"
-                                    :message="
-                                        forms[item.provider]?.errors?.api_token
-                                    "
-                                />
-                            </div>
-
-                            <div class="flex flex-wrap gap-2">
-                                <PrimaryButton
-                                    type="submit"
-                                    :disabled="
-                                        forms[item.provider]?.processing ||
-                                        !tokenInputs[item.provider]?.trim()
-                                    "
-                                >
-                                    {{ t('common.save') }}
-                                </PrimaryButton>
-                                <SecondaryButton
-                                    v-if="item.has_token"
-                                    type="button"
-                                    @click="disconnect(item.provider)"
-                                >
-                                    {{ t('integrations.disconnect') }}
-                                </SecondaryButton>
-                            </div>
-                        </form>
-                    </section>
+                                {{ statusLabel(item) }}
+                            </span>
+                        </span>
+                    </button>
                 </div>
             </div>
         </div>
+
+        <Modal
+            :show="selectedItem !== null"
+            max-width="lg"
+            @close="closeIntegration"
+        >
+            <div
+                v-if="selectedItem"
+                class="p-6"
+            >
+                <div class="flex items-start gap-3">
+                    <IntegrationProviderIcon :provider="selectedItem.provider" />
+                    <div class="min-w-0 flex-1">
+                        <h2 class="text-lg font-semibold text-slate-900">
+                            {{ providerTitle(selectedItem) }}
+                        </h2>
+                        <p
+                            class="mt-1 text-sm"
+                            :class="selectedItem.has_token ? 'text-emerald-700' : 'text-slate-500'"
+                        >
+                            {{ statusLabel(selectedItem) }}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                        @click="closeIntegration"
+                    >
+                        {{ t('common.close') }}
+                    </button>
+                </div>
+
+                <InputError
+                    v-if="isMetaProvider(selectedItem.provider) || isGoogleProvider(selectedItem.provider)"
+                    class="mt-4"
+                    :message="page.props.errors?.[selectedItem.provider]"
+                />
+
+                <div
+                    v-if="isGoogleProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                >
+                    <p
+                        v-if="selectedItem.account?.email"
+                        class="text-sm font-medium text-slate-800"
+                    >
+                        {{ selectedItem.account.email }}
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <a
+                            :href="selectedItem.oauth_url"
+                            class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                        >
+                            {{ selectedItem.has_token ? t('integrations.reconnect') : t('integrations.connect') }}
+                        </a>
+                        <SecondaryButton
+                            v-if="selectedItem.has_token"
+                            type="button"
+                            @click="disconnect(selectedItem.provider)"
+                        >
+                            {{ t('integrations.disconnect') }}
+                        </SecondaryButton>
+                    </div>
+                </div>
+
+                <div
+                    v-else-if="isMetaProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                >
+                    <ul
+                        v-if="selectedItem.connections?.length"
+                        class="divide-y divide-slate-100 rounded-xl border border-slate-200"
+                    >
+                        <li
+                            v-for="connection in selectedItem.connections"
+                            :key="connection.id"
+                            class="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                        >
+                            <span class="font-medium text-slate-800">{{ connection.label }}</span>
+                            <button
+                                type="button"
+                                class="text-xs font-semibold text-red-600 hover:text-red-500"
+                                @click="disconnect(selectedItem.provider, connection.id)"
+                            >
+                                {{ t('integrations.disconnect') }}
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="flex flex-wrap gap-2">
+                        <a
+                            :href="selectedItem.oauth_url"
+                            class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                        >
+                            {{ selectedItem.has_token ? t('integrations.addPage') : t('integrations.connect') }}
+                        </a>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="text-sm text-slate-500 hover:text-slate-800"
+                        @click="showManualToken[selectedItem.provider] = !showManualToken[selectedItem.provider]"
+                    >
+                        {{ showManualToken[selectedItem.provider] ? t('common.hide') : t('integrations.manualToken') }}
+                    </button>
+
+                    <form
+                        v-if="showManualToken[selectedItem.provider]"
+                        class="space-y-3"
+                        @submit.prevent="saveToken(selectedItem.provider)"
+                    >
+                        <div>
+                            <InputLabel
+                                :for="'token_' + selectedItem.provider"
+                                :value="t('integrations.token')"
+                            />
+                            <TextInput
+                                :id="'token_' + selectedItem.provider"
+                                v-model="tokenInputs[selectedItem.provider]"
+                                type="password"
+                                class="mt-1 block w-full font-mono text-sm"
+                                autocomplete="off"
+                            />
+                            <InputError
+                                class="mt-2"
+                                :message="forms[selectedItem.provider]?.errors?.api_token"
+                            />
+                        </div>
+                        <PrimaryButton
+                            type="submit"
+                            :disabled="forms[selectedItem.provider]?.processing || !tokenInputs[selectedItem.provider]?.trim()"
+                        >
+                            {{ t('common.save') }}
+                        </PrimaryButton>
+                    </form>
+                </div>
+
+                <form
+                    v-else-if="isWappiProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                    @submit.prevent="saveWappi()"
+                >
+                    <p
+                        v-if="selectedItem.account?.name || selectedItem.account?.profile_id"
+                        class="text-sm font-medium text-slate-800"
+                    >
+                        {{ selectedItem.account.name || selectedItem.account.profile_id }}
+                    </p>
+                    <div>
+                        <InputLabel for="wappi_api_token" :value="t('integrations.apiToken')" />
+                        <TextInput
+                            id="wappi_api_token"
+                            v-model="tokenInputs.wappi"
+                            type="password"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.wappi?.errors?.api_token" />
+                    </div>
+                    <div>
+                        <InputLabel for="wappi_profile_id" :value="t('integrations.profileId')" />
+                        <TextInput
+                            id="wappi_profile_id"
+                            v-model="profileIdInputs.wappi"
+                            type="text"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.wappi?.errors?.profile_id" />
+                    </div>
+                    <p
+                        v-if="wappiWebhookUrl"
+                        class="break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-slate-600"
+                    >
+                        {{ wappiWebhookUrl }}
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <PrimaryButton type="submit" :disabled="!wappiCanSave()">
+                            {{ t('common.save') }}
+                        </PrimaryButton>
+                        <SecondaryButton
+                            v-if="selectedItem.has_token"
+                            type="button"
+                            @click="disconnect(selectedItem.provider)"
+                        >
+                            {{ t('integrations.disconnect') }}
+                        </SecondaryButton>
+                    </div>
+                </form>
+
+                <form
+                    v-else-if="isTelegramProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                    @submit.prevent="saveToken(selectedItem.provider)"
+                >
+                    <p
+                        v-if="selectedItem.account?.username || selectedItem.account?.name"
+                        class="text-sm font-medium text-slate-800"
+                    >
+                        {{ selectedItem.account.username ? '@' + selectedItem.account.username : selectedItem.account.name }}
+                    </p>
+                    <div>
+                        <InputLabel for="telegram_api_token" :value="t('integrations.botToken')" />
+                        <TextInput
+                            id="telegram_api_token"
+                            v-model="tokenInputs.telegram"
+                            type="password"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.telegram?.errors?.api_token" />
+                    </div>
+                    <p
+                        v-if="selectedItem.webhook_url"
+                        class="break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-slate-600"
+                    >
+                        {{ selectedItem.webhook_url }}
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <PrimaryButton
+                            type="submit"
+                            :disabled="forms.telegram?.processing || !tokenInputs.telegram?.trim()"
+                        >
+                            {{ t('common.save') }}
+                        </PrimaryButton>
+                        <SecondaryButton
+                            v-if="selectedItem.has_token"
+                            type="button"
+                            @click="disconnect(selectedItem.provider)"
+                        >
+                            {{ t('integrations.disconnect') }}
+                        </SecondaryButton>
+                    </div>
+                </form>
+
+                <form
+                    v-else-if="isShopProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                    @submit.prevent="saveShop()"
+                >
+                    <div>
+                        <InputLabel for="shop_url" :value="t('integrations.shopUrl')" />
+                        <TextInput
+                            id="shop_url"
+                            v-model="shopUrlInputs.shop"
+                            type="url"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.shop?.errors?.shop_url" />
+                    </div>
+                    <div>
+                        <InputLabel for="shop_api_token" :value="t('integrations.apiKey')" />
+                        <TextInput
+                            id="shop_api_token"
+                            v-model="tokenInputs.shop"
+                            type="password"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.shop?.errors?.api_token" />
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <PrimaryButton type="submit" :disabled="!shopCanSave()">
+                            {{ t('common.save') }}
+                        </PrimaryButton>
+                        <SecondaryButton
+                            v-if="selectedItem.has_token"
+                            type="button"
+                            @click="disconnect(selectedItem.provider)"
+                        >
+                            {{ t('integrations.disconnect') }}
+                        </SecondaryButton>
+                    </div>
+                </form>
+
+                <form
+                    v-else-if="isChatGptProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                    @submit.prevent="saveToken(selectedItem.provider)"
+                >
+                    <div>
+                        <InputLabel for="chatgpt_api_token" :value="t('integrations.openaiKey')" />
+                        <TextInput
+                            id="chatgpt_api_token"
+                            v-model="tokenInputs.chatgpt"
+                            type="password"
+                            class="mt-1 block w-full font-mono text-sm"
+                            autocomplete="off"
+                        />
+                        <InputError class="mt-2" :message="forms.chatgpt?.errors?.api_token" />
+                    </div>
+                    <div>
+                        <InputLabel for="chatgpt_model" :value="t('integrations.model')" />
+                        <select
+                            id="chatgpt_model"
+                            v-model="chatGptModelInput.chatgpt"
+                            class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                            <option
+                                v-for="model in modelOptions"
+                                :key="model"
+                                :value="model"
+                            >
+                                {{ model }}
+                            </option>
+                            <option
+                                v-if="selectedItem.model && !modelOptions.includes(selectedItem.model)"
+                                :value="selectedItem.model"
+                            >
+                                {{ selectedItem.model }}
+                            </option>
+                        </select>
+                        <InputError class="mt-2" :message="forms.chatgpt?.errors?.model" />
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <PrimaryButton type="submit" :disabled="!chatGptCanSave(selectedItem)">
+                            {{ t('common.save') }}
+                        </PrimaryButton>
+                        <SecondaryButton
+                            v-if="selectedItem.has_token"
+                            type="button"
+                            @click="disconnect(selectedItem.provider)"
+                        >
+                            {{ t('integrations.disconnect') }}
+                        </SecondaryButton>
+                    </div>
+                </form>
+
+                <div
+                    v-else-if="isWhatsappProvider(selectedItem.provider)"
+                    class="mt-5 space-y-4"
+                >
+                    <ul
+                        v-if="selectedItem.connections?.length"
+                        class="divide-y divide-slate-100 rounded-xl border border-slate-200"
+                    >
+                        <li
+                            v-for="connection in selectedItem.connections"
+                            :key="connection.id"
+                            class="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                        >
+                            <span class="font-medium text-slate-800">
+                                {{ connection.phone }}
+                                <span v-if="connection.name" class="font-normal text-slate-500"> · {{ connection.name }}</span>
+                                <span v-if="connection.is_test" class="font-normal text-amber-700"> · {{ t('integrations.whatsappTestNumber') }}</span>
+                            </span>
+                            <button
+                                type="button"
+                                class="text-xs font-semibold text-red-600 hover:text-red-500"
+                                @click="disconnect(selectedItem.provider, connection.id)"
+                            >
+                                {{ t('integrations.disconnect') }}
+                            </button>
+                        </li>
+                    </ul>
+                    <InputError :message="whatsappSignupForm.errors.api_token || whatsappSignupError" />
+                    <PrimaryButton
+                        type="button"
+                        :disabled="whatsappSignupBusy || whatsappSignupForm.processing || !whatsappSignupConfig(selectedItem)?.ready"
+                        @click="connectWhatsappBusiness(selectedItem)"
+                    >
+                        {{ whatsappSignupBusy || whatsappSignupForm.processing ? t('integrations.whatsappConnecting') : t('integrations.whatsappConnect') }}
+                    </PrimaryButton>
+                    <InputError
+                        v-if="!whatsappSignupConfig(selectedItem)?.ready"
+                        :message="t('integrations.whatsappSignupMissing')"
+                    />
+                </div>
+            </div>
+        </Modal>
     </AuthenticatedLayout>
 </template>
