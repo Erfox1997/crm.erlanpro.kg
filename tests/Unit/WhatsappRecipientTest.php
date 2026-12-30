@@ -33,6 +33,20 @@ class WhatsappRecipientTest extends TestCase
         $this->assertArrayNotHasKey('to', $fields);
     }
 
+    public function test_first_message_error_is_written_in_plain_language(): void
+    {
+        $message = app(WhatsappCloudService::class)->describeSendError([
+            'error' => [
+                'message' => '(#100) Invalid parameter',
+                'code' => 100,
+                'error_data' => ['details' => 'Invalid parameter'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('Сначала клиент должен написать', $message);
+        $this->assertStringNotContainsString('(#100)', $message);
+    }
+
     public function test_bsuid_is_not_cut_down_to_digits(): void
     {
         $service = app(WhatsappCloudService::class);

@@ -1017,11 +1017,55 @@ class MessengerController extends Controller
                     return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
                 }
 
-                if ($request->hasFile('image') || $request->hasFile('file') || $request->hasFile('audio')) {
-                    return $this->messengerSendError($request, __('В официальном WhatsApp пока можно отправить только текст.'));
-                }
+                $caption = trim((string) ($validated['body'] ?? ''));
 
-                $sentMessage = $this->whatsapp->sendMessage($integration, $conversation, (string) $validated['body']);
+                if ($request->hasFile('image')) {
+                    $image = $request->file('image');
+                    $path = $image->getRealPath();
+                    if (! is_string($path) || $path === '') {
+                        return $this->messengerSendError($request, __('Не удалось прочитать изображение.'));
+                    }
+
+                    $sentMessage = $this->whatsapp->sendImageMessage(
+                        $integration,
+                        $conversation,
+                        $path,
+                        $image->getClientOriginalName() ?: 'image.jpg',
+                        $image->getMimeType(),
+                        $caption !== '' ? $caption : null,
+                    );
+                } elseif ($request->hasFile('file')) {
+                    $file = $request->file('file');
+                    $path = $file->getRealPath();
+                    if (! is_string($path) || $path === '') {
+                        return $this->messengerSendError($request, __('Не удалось прочитать файл.'));
+                    }
+
+                    $sentMessage = $this->whatsapp->sendDocumentMessage(
+                        $integration,
+                        $conversation,
+                        $path,
+                        $file->getClientOriginalName() ?: 'file',
+                        $file->getMimeType(),
+                        $caption !== '' ? $caption : null,
+                    );
+                } elseif ($request->hasFile('audio')) {
+                    $audio = $request->file('audio');
+                    $path = $audio->getRealPath();
+                    if (! is_string($path) || $path === '') {
+                        return $this->messengerSendError($request, __('Не удалось прочитать аудиофайл.'));
+                    }
+
+                    $sentMessage = $this->whatsapp->sendAudioMessage(
+                        $integration,
+                        $conversation,
+                        $path,
+                        $audio->getClientOriginalName() ?: 'voice.webm',
+                        $audio->getMimeType(),
+                    );
+                } else {
+                    $sentMessage = $this->whatsapp->sendMessage($integration, $conversation, (string) $validated['body']);
+                }
             } elseif ($conversation->channel === IntegrationProvider::Facebook->value) {
                 $integration = $this->facebook->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
@@ -1119,11 +1163,11 @@ class MessengerController extends Controller
                     return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
                 }
 
-                if (! in_array($quickReply->type, ['text', 'link'], true)) {
-                    return $this->messengerSendError($request, __('В официальном WhatsApp пока можно отправить только текст.'));
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
+                    $this->whatsapp->sendMessage($integration, $conversation, (string) $quickReply->body);
+                } else {
+                    $this->dispatchWhatsappQuickReply($integration, $conversation, $quickReply);
                 }
-
-                $this->whatsapp->sendMessage($integration, $conversation, (string) $quickReply->body);
             } elseif ($conversation->channel === IntegrationProvider::Facebook->value) {
                 $integration = $this->facebook->integrationForConversation($conversation, $companyId);
                 if (! $integration) {
@@ -1613,6 +1657,61 @@ class MessengerController extends Controller
         }
 
         throw new \RuntimeException(__('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
+    }
+
+    protected function dispatchWhatsappQuickReply(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        MessengerQuickReply $quickReply,
+    ): void {
+        if (! $quickReply->attachment_path) {
+            throw new \RuntimeException(__('Файл шаблона не найден.'));
+        }
+
+        $path = Storage::disk('local')->path($quickReply->attachment_path);
+        if (! is_file($path)) {
+            throw new \RuntimeException(__('Файл шаблона не найден.'));
+        }
+
+        if ($quickReply->type === 'audio') {
+            $this->whatsapp->sendAudioMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'voice.ogg',
+                $quickReply->attachment_mime,
+            );
+
+            return;
+        }
+
+        if ($quickReply->type === 'image') {
+            $this->whatsapp->sendImageMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'image.jpg',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
+        if ($quickReply->type === 'file') {
+            $this->whatsapp->sendDocumentMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'file',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
+        throw new \RuntimeException(__('Этот шаблон нельзя отправить в официальный WhatsApp.'));
     }
 
     protected function formatTelegramRequestError(RequestException $exception): string

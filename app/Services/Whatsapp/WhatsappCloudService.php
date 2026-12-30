@@ -7,6 +7,7 @@ use App\Models\CompanyIntegration;
 use App\Models\MessengerConversation;
 use App\Models\MessengerMessage;
 use App\Services\Messenger\ChatDistributionService;
+use App\Services\Meta\MetaAttachmentService;
 use App\Services\Meta\MetaMessagingSupport;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -123,22 +124,9 @@ class WhatsappCloudService
         );
 
         if (! $response->successful()) {
-            $code = (int) ($response->json('error.code') ?? 0);
-            Log::warning('WhatsApp send failed', [
-                'code' => $code,
-                'details' => $response->json('error.error_data.details'),
-                'phone_number_id' => $phoneNumberId,
-                'recipient_kind' => isset($recipient['recipient']) ? 'bsuid' : 'phone',
-            ]);
+            $this->logSendFailure($response->json(), $phoneNumberId, isset($recipient['recipient']) ? 'bsuid' : 'phone');
 
-            if ($code === 131047) {
-                throw new \RuntimeException(__('Клиент давно не писал на этот номер. Официальный WhatsApp принимает свободный текст только 24 часа после его сообщения.'));
-            }
-
-            throw new \RuntimeException(MetaMessagingSupport::formatGraphError(
-                $response->json(),
-                __('WhatsApp не принял сообщение.'),
-            ));
+            throw new \RuntimeException($this->describeSendError($response->json()));
         }
 
         $messageId = (string) ($response->json('messages.0.id') ?? '');
@@ -152,6 +140,117 @@ class WhatsappCloudService
             'status' => 'sent',
             'sent_at' => now(),
         ]);
+    }
+
+    public function sendImageMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $filePath,
+        string $originalName,
+        ?string $mimeType = null,
+        ?string $caption = null,
+    ): MessengerMessage {
+        [$path, $name, $mime, $cleanup] = $this->prepareImage($filePath, $originalName, $mimeType);
+
+        try {
+            return $this->deliverMedia(
+                $integration,
+                $conversation,
+                'image',
+                $path,
+                $name,
+                $mime,
+                $caption,
+                false,
+            );
+        } finally {
+            if ($cleanup && is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
+    public function sendDocumentMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $filePath,
+        string $originalName,
+        ?string $mimeType = null,
+        ?string $caption = null,
+    ): MessengerMessage {
+        $mimeType = $this->normalizeMime($originalName, $mimeType);
+
+        if (str_starts_with($mimeType, 'image/')) {
+            return $this->sendImageMessage($integration, $conversation, $filePath, $originalName, $mimeType, $caption);
+        }
+
+        if (str_starts_with($mimeType, 'audio/')) {
+            return $this->sendAudioMessage($integration, $conversation, $filePath, $originalName, $mimeType);
+        }
+
+        $kind = str_starts_with($mimeType, 'video/') ? 'video' : 'document';
+
+        return $this->deliverMedia(
+            $integration,
+            $conversation,
+            $kind,
+            $filePath,
+            $originalName,
+            $mimeType,
+            $caption,
+            false,
+        );
+    }
+
+    public function sendAudioMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $filePath,
+        string $originalName,
+        ?string $mimeType = null,
+    ): MessengerMessage {
+        [$path, $name, $mime] = $this->prepareAudio($filePath, $originalName, $mimeType);
+
+        try {
+            return $this->deliverMedia(
+                $integration,
+                $conversation,
+                'audio',
+                $path,
+                $name,
+                $mime,
+                null,
+                true,
+            );
+        } finally {
+            if ($path !== $filePath && is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
+    public function describeSendError(?array $body): string
+    {
+        $error = is_array($body['error'] ?? null) ? $body['error'] : [];
+        $code = (int) ($error['code'] ?? 0);
+        $details = trim((string) data_get($error, 'error_data.details', ''));
+
+        if (
+            in_array($code, [131047, 131051], true)
+            || ($code === 100 && ($details === '' || strcasecmp($details, 'Invalid parameter') === 0))
+        ) {
+            return __('Сначала клиент должен написать на этот номер. Официальный WhatsApp принимает текст, фото, файл и голосовое только в ответ, в течение 24 часов после его сообщения.');
+        }
+
+        return match ($code) {
+            131026 => __('Этот номер не зарегистрирован в WhatsApp, или сообщение не дошло.'),
+            131052 => __('Файл слишком большой для WhatsApp.'),
+            131053 => __('WhatsApp не принял файл: такой формат не поддерживается.'),
+            190 => __('Срок доступа WhatsApp истёк. Подключите номер заново в интеграциях.'),
+            default => $details !== '' && strcasecmp($details, 'Invalid parameter') !== 0
+                ? $details
+                : __('WhatsApp не принял сообщение.'),
+        };
     }
 
     /**
@@ -596,6 +695,344 @@ class WhatsappCloudService
         return preg_match('/^[A-Za-z]{2}(?:\.ENT)?\.[A-Za-z0-9]{6,128}$/', $value) === 1
             ? $value
             : '';
+    }
+
+    protected function deliverMedia(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $kind,
+        string $filePath,
+        string $fileName,
+        string $mimeType,
+        ?string $caption,
+        bool $voice,
+    ): MessengerMessage {
+        $phoneNumberId = (string) ($integration->metadata['phone_number_id'] ?? $integration->external_account_id ?? '');
+        $recipient = $this->recipientFields($conversation);
+
+        if ($phoneNumberId === '' || $recipient === []) {
+            throw new \RuntimeException(__('WhatsApp не настроен: нет номера получателя.'));
+        }
+
+        $mediaId = $this->uploadMedia($integration, $phoneNumberId, $filePath, $fileName, $mimeType);
+        $media = ['id' => $mediaId];
+        $caption = trim((string) $caption);
+
+        if ($caption !== '' && $kind !== 'audio') {
+            $media['caption'] = $caption;
+        }
+
+        if ($kind === 'document') {
+            $media['filename'] = $fileName;
+        }
+
+        if ($kind === 'audio' && $voice) {
+            $media['voice'] = true;
+        }
+
+        $response = MetaMessagingSupport::client((string) $integration->api_token)
+            ->timeout(60)
+            ->post(MetaMessagingSupport::graphUrl($phoneNumberId.'/messages'), [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => 'individual',
+                ...$recipient,
+                'type' => $kind,
+                $kind => $media,
+            ]);
+
+        if (! $response->successful()) {
+            $this->logSendFailure($response->json(), $phoneNumberId, isset($recipient['recipient']) ? 'bsuid' : 'phone');
+
+            throw new \RuntimeException($this->describeSendError($response->json()));
+        }
+
+        $storedPath = $kind === 'image'
+            ? app(MetaAttachmentService::class)->storeSentImageCopy($integration->company_id, $filePath, $fileName)
+            : app(MetaAttachmentService::class)->storeSentFileCopy($integration->company_id, $filePath, $fileName);
+
+        $messageId = (string) ($response->json('messages.0.id') ?? '');
+
+        return MessengerMessage::query()->create([
+            'company_id' => $integration->company_id,
+            'messenger_conversation_id' => $conversation->id,
+            'direction' => 'outbound',
+            'external_id' => $messageId !== '' ? $messageId : null,
+            'body' => $caption,
+            'attachments' => [[
+                'type' => $kind === 'document' ? 'file' : $kind,
+                'url' => '',
+                'name' => $fileName,
+                'mime_type' => $mimeType,
+                'storage_path' => $storedPath,
+            ]],
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+    }
+
+    protected function uploadMedia(
+        CompanyIntegration $integration,
+        string $phoneNumberId,
+        string $filePath,
+        string $fileName,
+        string $mimeType,
+    ): string {
+        $contents = file_get_contents($filePath);
+
+        if (! is_string($contents) || $contents === '') {
+            throw new \RuntimeException(__('Не удалось прочитать файл.'));
+        }
+
+        $response = MetaMessagingSupport::client((string) $integration->api_token)
+            ->timeout(120)
+            ->attach('file', $contents, $fileName, ['Content-Type' => $mimeType])
+            ->post(MetaMessagingSupport::graphUrl($phoneNumberId.'/media'), [
+                'messaging_product' => 'whatsapp',
+                'type' => $mimeType,
+            ]);
+
+        $mediaId = (string) ($response->json('id') ?? '');
+
+        if (! $response->successful() || $mediaId === '') {
+            $this->logSendFailure($response->json(), $phoneNumberId, 'media');
+
+            throw new \RuntimeException($this->describeSendError($response->json()));
+        }
+
+        return $mediaId;
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string, 3: bool}
+     */
+    protected function prepareImage(string $filePath, string $originalName, ?string $mimeType): array
+    {
+        if (! is_file($filePath)) {
+            throw new \RuntimeException(__('Не удалось прочитать изображение.'));
+        }
+
+        $mimeType = $this->imageMime($originalName, $mimeType);
+        $cleanup = false;
+
+        if (! in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            [$filePath, $originalName, $mimeType] = $this->convertImageToJpeg($filePath);
+            $cleanup = true;
+        }
+
+        if (filesize($filePath) > 5 * 1024 * 1024) {
+            $compressed = $this->compressJpeg($filePath);
+            if ($cleanup && is_file($filePath)) {
+                @unlink($filePath);
+            }
+            $filePath = $compressed;
+            $originalName = 'photo.jpg';
+            $mimeType = 'image/jpeg';
+            $cleanup = true;
+        }
+
+        if (filesize($filePath) > 5 * 1024 * 1024) {
+            if ($cleanup) {
+                @unlink($filePath);
+            }
+
+            throw new \RuntimeException(__('Фото больше 5 МБ. WhatsApp такое фото не принимает.'));
+        }
+
+        return [$filePath, $originalName, $mimeType, $cleanup];
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}
+     */
+    protected function prepareAudio(string $filePath, string $originalName, ?string $mimeType): array
+    {
+        if (! is_file($filePath)) {
+            throw new \RuntimeException(__('Не удалось прочитать аудиофайл.'));
+        }
+
+        if (! $this->canTranscodeWithFfmpeg()) {
+            throw new \RuntimeException(__('Для голосовых WhatsApp нужен ffmpeg на сервере.'));
+        }
+
+        $outputPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('wa_voice_', true).'.ogg';
+        $command = sprintf(
+            'ffmpeg -y -i %s -vn -map_metadata -1 -c:a libopus -application voip -b:a 32k -vbr on -compression_level 10 -ac 1 -ar 48000 %s 2>&1',
+            escapeshellarg($filePath),
+            escapeshellarg($outputPath),
+        );
+
+        if ($this->runShellCommand($command) === 0 && is_file($outputPath) && filesize($outputPath) >= 256 && $this->isOggFile($outputPath)) {
+            return [$outputPath, 'voice.ogg', 'audio/ogg'];
+        }
+
+        if (is_file($outputPath)) {
+            @unlink($outputPath);
+        }
+
+        throw new \RuntimeException(__('Не удалось подготовить голосовое для WhatsApp.'));
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}
+     */
+    protected function convertImageToJpeg(string $filePath): array
+    {
+        $outputPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('wa_photo_', true).'.jpg';
+
+        if (function_exists('imagecreatefromstring')) {
+            $image = @imagecreatefromstring((string) file_get_contents($filePath));
+            if ($image !== false) {
+                imagejpeg($image, $outputPath, 85);
+                imagedestroy($image);
+                if (is_file($outputPath) && filesize($outputPath) > 0) {
+                    return [$outputPath, 'photo.jpg', 'image/jpeg'];
+                }
+            }
+        }
+
+        if ($this->canTranscodeWithFfmpeg()) {
+            $command = sprintf(
+                'ffmpeg -y -i %s -frames:v 1 -q:v 3 %s 2>&1',
+                escapeshellarg($filePath),
+                escapeshellarg($outputPath),
+            );
+            if ($this->runShellCommand($command) === 0 && is_file($outputPath) && filesize($outputPath) > 0) {
+                return [$outputPath, 'photo.jpg', 'image/jpeg'];
+            }
+        }
+
+        if (is_file($outputPath)) {
+            @unlink($outputPath);
+        }
+
+        throw new \RuntimeException(__('Официальный WhatsApp принимает фото JPEG, PNG или WebP.'));
+    }
+
+    protected function compressJpeg(string $filePath): string
+    {
+        $outputPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('wa_photo_', true).'.jpg';
+
+        if (function_exists('imagecreatefromstring')) {
+            $image = @imagecreatefromstring((string) file_get_contents($filePath));
+            if ($image !== false) {
+                imagejpeg($image, $outputPath, 70);
+                imagedestroy($image);
+                if (is_file($outputPath) && filesize($outputPath) > 0 && filesize($outputPath) <= 5 * 1024 * 1024) {
+                    return $outputPath;
+                }
+            }
+        }
+
+        if (is_file($outputPath)) {
+            @unlink($outputPath);
+        }
+
+        throw new \RuntimeException(__('Фото больше 5 МБ. WhatsApp такое фото не принимает.'));
+    }
+
+    protected function imageMime(string $originalName, ?string $mimeType): string
+    {
+        $mimeType = strtolower((string) $mimeType);
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+        return match (true) {
+            str_contains($mimeType, 'png') || $extension === 'png' => 'image/png',
+            str_contains($mimeType, 'webp') || $extension === 'webp' => 'image/webp',
+            str_contains($mimeType, 'gif') || $extension === 'gif' => 'image/gif',
+            default => 'image/jpeg',
+        };
+    }
+
+    protected function normalizeMime(string $originalName, ?string $mimeType): string
+    {
+        $mimeType = strtolower(trim((string) $mimeType));
+        if ($mimeType !== '' && $mimeType !== 'application/octet-stream') {
+            return $mimeType;
+        }
+
+        return match (strtolower(pathinfo($originalName, PATHINFO_EXTENSION))) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'pdf' => 'application/pdf',
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xls' => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'ppt' => 'application/vnd.ms-powerpoint',
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'txt' => 'text/plain',
+            'mp4' => 'video/mp4',
+            '3gp' => 'video/3gpp',
+            'ogg', 'opus' => 'audio/ogg',
+            'mp3' => 'audio/mpeg',
+            'm4a' => 'audio/mp4',
+            default => 'application/octet-stream',
+        };
+    }
+
+    protected function canTranscodeWithFfmpeg(): bool
+    {
+        if (! function_exists('exec') && ! function_exists('proc_open')) {
+            return false;
+        }
+
+        return $this->runShellCommand('ffmpeg -version 2>&1') === 0;
+    }
+
+    protected function runShellCommand(string $command): int
+    {
+        if (function_exists('exec')) {
+            $output = [];
+            $code = 1;
+            @exec($command, $output, $code);
+
+            return (int) $code;
+        }
+
+        if (! function_exists('proc_open')) {
+            return 1;
+        }
+
+        $process = @proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (! is_resource($process)) {
+            return 1;
+        }
+
+        fclose($pipes[0]);
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return (int) proc_close($process);
+    }
+
+    protected function isOggFile(string $filePath): bool
+    {
+        $handle = @fopen($filePath, 'rb');
+        if (! is_resource($handle)) {
+            return false;
+        }
+
+        $header = fread($handle, 4);
+        fclose($handle);
+
+        return $header === 'OggS';
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $body
+     */
+    protected function logSendFailure(?array $body, string $phoneNumberId, string $kind): void
+    {
+        Log::warning('WhatsApp send failed', [
+            'code' => (int) data_get($body, 'error.code', 0),
+            'details' => data_get($body, 'error.error_data.details'),
+            'phone_number_id' => $phoneNumberId,
+            'recipient_kind' => $kind,
+        ]);
     }
 
     /**
