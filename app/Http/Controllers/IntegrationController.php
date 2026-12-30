@@ -13,6 +13,7 @@ use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
 use App\Services\Whatsapp\WhatsappEmbeddedSignupService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -522,6 +523,69 @@ class IntegrationController extends Controller
         return back()->with('success', __('Интеграция :name отключена.', [
             'name' => $integrationProvider->label(),
         ]));
+    }
+
+    public function whatsappTemplates(Request $request): JsonResponse
+    {
+        $integration = $this->whatsappIntegrationForTemplates($request);
+        if (! $integration) {
+            return response()->json(['message' => __('Официальный WhatsApp не подключён.')], 422);
+        }
+
+        try {
+            return response()->json([
+                'templates' => app(WhatsappCloudService::class)->listTemplates($integration),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function storeWhatsappTemplate(Request $request): JsonResponse
+    {
+        $integration = $this->whatsappIntegrationForTemplates($request);
+        if (! $integration) {
+            return response()->json(['message' => __('Официальный WhatsApp не подключён.')], 422);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:512', 'regex:/^[a-z0-9_]+$/'],
+            'language' => 'required|string|max:15',
+            'category' => 'required|in:UTILITY,MARKETING',
+            'body' => 'required|string|max:1024',
+            'examples' => 'nullable|array',
+            'examples.*' => 'nullable|string|max:200',
+        ]);
+
+        try {
+            $created = app(WhatsappCloudService::class)->createTemplate($integration, [
+                'name' => $validated['name'],
+                'language' => $validated['language'],
+                'category' => $validated['category'],
+                'body' => $validated['body'],
+                'examples' => array_map(fn ($value) => trim((string) $value), $validated['examples'] ?? []),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($created);
+    }
+
+    protected function whatsappIntegrationForTemplates(Request $request): ?CompanyIntegration
+    {
+        $companyId = (int) $request->user()->company_id;
+        $integrationId = (int) $request->integer('integration_id');
+        $query = CompanyIntegration::query()
+            ->where('company_id', $companyId)
+            ->where('provider', IntegrationProvider::Whatsapp->value)
+            ->whereNotNull('api_token');
+
+        if ($integrationId > 0) {
+            $query->whereKey($integrationId);
+        }
+
+        return $query->orderByDesc('id')->first();
     }
 
     protected function maskSecret(mixed $secret): ?string

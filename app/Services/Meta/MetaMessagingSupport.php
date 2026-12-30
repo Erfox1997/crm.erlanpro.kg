@@ -66,7 +66,11 @@ class MetaMessagingSupport
         $subcode = (int) ($error['error_subcode'] ?? 0);
 
         if ($code === 10 && $subcode === 2534022) {
-            return __('Сообщение вне 24-часового окна Instagram. Клиент должен написать вам первым, затем ответьте в течение суток.');
+            return __('Instagram не принял ответ. В течение суток после сообщения клиента можно ответить свободно. До 7 дней ответ возможен только если Meta одобрила Human Agent для приложения.');
+        }
+
+        if (str_contains(strtolower($message), 'human agent') || str_contains(strtolower($message), 'human_agent')) {
+            return __('Meta ещё не одобрила Human Agent для приложения. Пока можно отвечать в Instagram только в течение суток после сообщения клиента.');
         }
 
         if ($code === 10 && $subcode === 2534048) {

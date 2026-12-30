@@ -142,6 +142,13 @@ const cameraInput = ref(null);
 const fileInput = ref(null);
 const attachedFileName = ref('');
 const sendError = ref('');
+const showWhatsappTemplateModal = ref(false);
+const whatsappTemplates = ref([]);
+const whatsappTemplatesLoading = ref(false);
+const whatsappTemplateError = ref('');
+const whatsappTemplateSending = ref(false);
+const selectedWhatsappTemplate = ref(null);
+const whatsappTemplateValues = ref({});
 const messageMenuId = ref(null);
 const messageMenuPlacement = ref('below');
 const conversationMenuId = ref(null);
@@ -2300,6 +2307,99 @@ function quickReplyPreview(reply) {
     return reply.body || t('messenger.imageLabel');
 }
 
+const whatsappWindowOpen = computed(() => selectedConversation.value?.whatsapp_window_open !== false);
+const instagramReplyMode = computed(() => selectedConversation.value?.instagram_reply || 'open');
+
+function channelSendBlockedReason() {
+    const channel = selectedConversation.value?.channel;
+    if (channel === 'whatsapp' && selectedConversation.value?.whatsapp_window_open === false) {
+        return t('messenger.whatsappWindowClosed');
+    }
+    if (channel === 'instagram' && instagramReplyMode.value === 'closed') {
+        return t('messenger.instagramWindowClosed');
+    }
+
+    return '';
+}
+
+async function openWhatsappTemplates() {
+    if (!selectedConversation.value) {
+        return;
+    }
+
+    showWhatsappTemplateModal.value = true;
+    whatsappTemplatesLoading.value = true;
+    whatsappTemplateError.value = '';
+    selectedWhatsappTemplate.value = null;
+    whatsappTemplateValues.value = {};
+
+    try {
+        const { data } = await window.axios.get(
+            route('messenger.whatsapp-templates', selectedConversation.value.id),
+            { headers: jsonRequestHeaders },
+        );
+        whatsappTemplates.value = data?.templates || [];
+    } catch (error) {
+        whatsappTemplates.value = [];
+        whatsappTemplateError.value = error?.response?.data?.message || t('messenger.err.template');
+    } finally {
+        whatsappTemplatesLoading.value = false;
+    }
+}
+
+function chooseWhatsappTemplate(template) {
+    selectedWhatsappTemplate.value = template;
+    whatsappTemplateValues.value = Object.fromEntries((template.variables || []).map((name) => [name, '']));
+}
+
+function previewWhatsappTemplate() {
+    const template = selectedWhatsappTemplate.value;
+    if (!template) {
+        return '';
+    }
+
+    return (template.body || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, name) => {
+        return whatsappTemplateValues.value[name] || match;
+    });
+}
+
+async function sendWhatsappTemplate() {
+    const template = selectedWhatsappTemplate.value;
+    if (!template || !selectedConversation.value || whatsappTemplateSending.value) {
+        return;
+    }
+
+    const parameters = Object.fromEntries(
+        (template.variables || []).map((name) => [name, whatsappTemplateValues.value[name] || '']),
+    );
+    whatsappTemplateSending.value = true;
+    whatsappTemplateError.value = '';
+
+    try {
+        const { data } = await window.axios.post(
+            route('messenger.whatsapp-template.send', selectedConversation.value.id),
+            {
+                name: template.name,
+                language: template.language,
+                parameters,
+                preview: previewWhatsappTemplate(),
+            },
+            { headers: jsonRequestHeaders },
+        );
+        if (data?.message) {
+            localMessages.value = [...localMessages.value, withStableIdentity(data.message, data.message.id)];
+        }
+        showWhatsappTemplateModal.value = false;
+        sendError.value = '';
+        shouldStickToBottom = true;
+        scrollToBottom(true);
+    } catch (error) {
+        whatsappTemplateError.value = error?.response?.data?.message || t('messenger.err.template');
+    } finally {
+        whatsappTemplateSending.value = false;
+    }
+}
+
 function onMessageInputKeydown(event) {
     if (slashQuickRepliesOpen.value && filteredSlashQuickReplies.value.length > 0) {
         if (event.key === 'ArrowDown') {
@@ -2396,6 +2496,12 @@ async function sendMessage() {
     emojiPickerOpen.value = false;
     composerAttachOpen.value = false;
     if (!selectedConversation.value || slashQuickRepliesOpen.value) {
+        return;
+    }
+
+    const blocked = channelSendBlockedReason();
+    if (blocked) {
+        setSendError(blocked);
         return;
     }
 
@@ -4413,6 +4519,32 @@ function scrollToBottom(smooth = false) {
                         class="shrink-0 bg-[#f0f2f5] px-2 py-2 sm:px-4 sm:py-3"
                         @submit.prevent="sendMessage"
                     >
+                        <p
+                            v-if="selectedConversation.channel === 'whatsapp' && !whatsappWindowOpen"
+                            class="mb-2 rounded-lg bg-white px-3 py-2 text-sm text-[#54656f]"
+                        >
+                            {{ t('messenger.whatsappWindowClosed') }}
+                        </p>
+                        <p
+                            v-else-if="selectedConversation.channel === 'instagram' && instagramReplyMode === 'human_agent'"
+                            class="mb-2 rounded-lg bg-white px-3 py-2 text-sm text-[#54656f]"
+                        >
+                            {{ t('messenger.instagramHumanAgent') }}
+                        </p>
+                        <p
+                            v-else-if="selectedConversation.channel === 'instagram' && instagramReplyMode === 'closed'"
+                            class="mb-2 rounded-lg bg-white px-3 py-2 text-sm text-[#54656f]"
+                        >
+                            {{ t('messenger.instagramWindowClosed') }}
+                        </p>
+                        <button
+                            v-if="selectedConversation.channel === 'whatsapp'"
+                            type="button"
+                            class="mb-2 rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-[#008069] shadow-sm"
+                            @click="openWhatsappTemplates"
+                        >
+                            {{ t('messenger.whatsappTemplate') }}
+                        </button>
                         <div
                             v-if="replyToMessage"
                             class="mb-2 flex items-start gap-2 rounded-lg border-l-4 border-[#00a884] bg-white px-3 py-2 shadow-sm"
@@ -4781,6 +4913,74 @@ function scrollToBottom(smooth = false) {
                 @click.stop
             >
         </div>
+
+        <Modal :show="showWhatsappTemplateModal" max-width="md" @close="showWhatsappTemplateModal = false">
+            <div class="p-6">
+                <h3 class="text-lg font-semibold text-slate-900">
+                    {{ t('messenger.whatsappTemplate') }}
+                </h3>
+                <p
+                    v-if="whatsappTemplatesLoading"
+                    class="mt-4 text-sm text-slate-500"
+                >
+                    {{ t('common.refreshing') }}
+                </p>
+                <InputError class="mt-4" :message="whatsappTemplateError" />
+                <div
+                    v-if="!selectedWhatsappTemplate"
+                    class="mt-4 max-h-80 space-y-2 overflow-y-auto"
+                >
+                    <button
+                        v-for="template in whatsappTemplates"
+                        :key="template.id || `${template.name}-${template.language}`"
+                        type="button"
+                        class="block w-full rounded-xl border border-slate-200 px-3 py-2 text-left hover:bg-slate-50"
+                        @click="chooseWhatsappTemplate(template)"
+                    >
+                        <span class="block text-sm font-semibold text-slate-900">{{ template.name }}</span>
+                        <span class="mt-1 block whitespace-pre-wrap text-sm text-slate-600">{{ template.body }}</span>
+                    </button>
+                    <p
+                        v-if="!whatsappTemplatesLoading && !whatsappTemplates.length"
+                        class="text-sm text-slate-500"
+                    >
+                        {{ t('integrations.whatsappTemplateEmpty') }}
+                    </p>
+                </div>
+                <form
+                    v-else
+                    class="mt-4 space-y-3"
+                    @submit.prevent="sendWhatsappTemplate"
+                >
+                    <p class="whitespace-pre-wrap text-sm text-slate-700">
+                        {{ previewWhatsappTemplate() }}
+                    </p>
+                    <div
+                        v-for="variable in selectedWhatsappTemplate.variables || []"
+                        :key="variable"
+                    >
+                        <InputLabel
+                            :for="'wa_template_' + variable"
+                            :value="variable"
+                        />
+                        <TextInput
+                            :id="'wa_template_' + variable"
+                            v-model="whatsappTemplateValues[variable]"
+                            class="mt-1 block w-full"
+                            autocomplete="off"
+                        />
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <PrimaryButton type="submit" :disabled="whatsappTemplateSending">
+                            {{ t('messenger.whatsappTemplateSend') }}
+                        </PrimaryButton>
+                        <SecondaryButton type="button" @click="selectedWhatsappTemplate = null">
+                            {{ t('common.back') }}
+                        </SecondaryButton>
+                    </div>
+                </form>
+            </div>
+        </Modal>
 
         <Modal :show="showTaskModal" max-width="md" @close="closeTaskModal">
             <form class="p-6" @submit.prevent="submitTask">

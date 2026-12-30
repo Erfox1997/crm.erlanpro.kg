@@ -70,9 +70,75 @@ const showManualToken = reactive({
     facebook: false,
 });
 
+const whatsappTemplates = ref([]);
+const whatsappTemplatesError = ref('');
+const whatsappTemplatesLoading = ref(false);
+const whatsappTemplateSaving = ref(false);
+const whatsappTemplateForm = reactive({
+    name: '',
+    language: 'ru',
+    category: 'UTILITY',
+    body: '',
+    examples: {},
+});
+
+const whatsappTemplateVariables = computed(() => {
+    const matches = whatsappTemplateForm.body.match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) || [];
+    return [...new Set(matches.map((item) => item.replace(/[{}\s]/g, '')))];
+});
+
+function whatsappTemplateStatus(status) {
+    if (status === 'APPROVED') {
+        return t('integrations.whatsappTemplateApproved');
+    }
+    if (status === 'REJECTED') {
+        return t('integrations.whatsappTemplateRejected');
+    }
+    return t('integrations.whatsappTemplatePending');
+}
+
+async function loadWhatsappTemplates() {
+    whatsappTemplatesLoading.value = true;
+    whatsappTemplatesError.value = '';
+    try {
+        const { data } = await window.axios.get(route('integrations.whatsapp.templates'));
+        whatsappTemplates.value = data?.templates || [];
+    } catch (error) {
+        whatsappTemplates.value = [];
+        whatsappTemplatesError.value = error?.response?.data?.message || t('common.unexpected');
+    } finally {
+        whatsappTemplatesLoading.value = false;
+    }
+}
+
+async function submitWhatsappTemplate() {
+    whatsappTemplateSaving.value = true;
+    whatsappTemplatesError.value = '';
+    try {
+        await window.axios.post(route('integrations.whatsapp.templates.store'), {
+            name: whatsappTemplateForm.name,
+            language: whatsappTemplateForm.language,
+            category: whatsappTemplateForm.category,
+            body: whatsappTemplateForm.body,
+            examples: whatsappTemplateVariables.value.map((name) => whatsappTemplateForm.examples[name] || ''),
+        });
+        whatsappTemplateForm.name = '';
+        whatsappTemplateForm.body = '';
+        whatsappTemplateForm.examples = {};
+        await loadWhatsappTemplates();
+    } catch (error) {
+        whatsappTemplatesError.value = error?.response?.data?.message || t('common.unexpected');
+    } finally {
+        whatsappTemplateSaving.value = false;
+    }
+}
+
 function openIntegration(provider) {
     selectedProvider.value = provider;
     resetSecretFields(provider);
+    if (provider === 'whatsapp') {
+        loadWhatsappTemplates();
+    }
     nextTick(() => {
         window.setTimeout(() => {
             if (provider === 'shop' && shopUrlInputs.shop.includes('@')) {
@@ -922,6 +988,109 @@ function wappiCanSave() {
                         v-if="!whatsappSignupConfig(selectedItem)?.ready"
                         :message="t('integrations.whatsappSignupMissing')"
                     />
+
+                    <div
+                        v-if="selectedItem.has_token"
+                        class="space-y-3 border-t border-slate-100 pt-4"
+                    >
+                        <h3 class="text-sm font-semibold text-slate-900">
+                            {{ t('integrations.whatsappTemplates') }}
+                        </h3>
+                        <p class="text-sm text-slate-500">
+                            {{ t('integrations.whatsappTemplateHint') }}
+                        </p>
+                        <InputError :message="whatsappTemplatesError" />
+                        <ul
+                            v-if="whatsappTemplates.length"
+                            class="divide-y divide-slate-100 rounded-xl border border-slate-200"
+                        >
+                            <li
+                                v-for="template in whatsappTemplates"
+                                :key="template.id || `${template.name}-${template.language}`"
+                                class="px-3 py-2.5 text-sm"
+                            >
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="font-medium text-slate-800">{{ template.name }}</span>
+                                    <span class="text-xs text-slate-500">{{ whatsappTemplateStatus(template.status) }}</span>
+                                </div>
+                                <p class="mt-1 whitespace-pre-wrap text-slate-600">{{ template.body }}</p>
+                            </li>
+                        </ul>
+                        <p
+                            v-else-if="!whatsappTemplatesLoading"
+                            class="text-sm text-slate-500"
+                        >
+                            {{ t('integrations.whatsappTemplateEmpty') }}
+                        </p>
+                        <form
+                            class="space-y-3"
+                            @submit.prevent="submitWhatsappTemplate"
+                        >
+                            <div>
+                                <InputLabel for="whatsapp_template_name" :value="t('integrations.whatsappTemplateName')" />
+                                <TextInput
+                                    id="whatsapp_template_name"
+                                    v-model="whatsappTemplateForm.name"
+                                    class="mt-1 block w-full"
+                                    autocomplete="off"
+                                />
+                            </div>
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                    <InputLabel for="whatsapp_template_language" :value="t('integrations.whatsappTemplateLanguage')" />
+                                    <select
+                                        id="whatsapp_template_language"
+                                        v-model="whatsappTemplateForm.language"
+                                        class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm"
+                                    >
+                                        <option value="ru">ru</option>
+                                        <option value="en_US">en_US</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <InputLabel for="whatsapp_template_category" :value="t('integrations.whatsappTemplateCategory')" />
+                                    <select
+                                        id="whatsapp_template_category"
+                                        v-model="whatsappTemplateForm.category"
+                                        class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm"
+                                    >
+                                        <option value="UTILITY">{{ t('integrations.whatsappTemplateUtility') }}</option>
+                                        <option value="MARKETING">{{ t('integrations.whatsappTemplateMarketing') }}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <InputLabel for="whatsapp_template_body" :value="t('integrations.whatsappTemplateBody')" />
+                                <textarea
+                                    id="whatsapp_template_body"
+                                    v-model="whatsappTemplateForm.body"
+                                    rows="3"
+                                    class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm"
+                                />
+                            </div>
+                            <div
+                                v-for="variable in whatsappTemplateVariables"
+                                :key="variable"
+                            >
+                                <InputLabel
+                                    :for="'whatsapp_template_example_' + variable"
+                                    :value="t('integrations.whatsappTemplateExample', { name: variable })"
+                                />
+                                <TextInput
+                                    :id="'whatsapp_template_example_' + variable"
+                                    v-model="whatsappTemplateForm.examples[variable]"
+                                    class="mt-1 block w-full"
+                                    autocomplete="off"
+                                />
+                            </div>
+                            <PrimaryButton
+                                type="submit"
+                                :disabled="whatsappTemplateSaving || !whatsappTemplateForm.name.trim() || !whatsappTemplateForm.body.trim()"
+                            >
+                                {{ t('integrations.whatsappTemplateSubmit') }}
+                            </PrimaryButton>
+                        </form>
+                    </div>
                 </div>
             </div>
         </Modal>

@@ -26,6 +26,7 @@ class MetaAttachmentService
         string $messagesEntityId,
         ?string $uploadEntityId = null,
         bool $instagramPlatform = false,
+        array $messaging = [],
     ): array {
         [$filePath, $originalName, $mimeType] = $this->prepareMetaAudio(
             $filePath,
@@ -41,6 +42,7 @@ class MetaAttachmentService
                 $mimeType,
                 $recipientId,
                 $messagesEntityId,
+                $messaging,
             );
 
             return array_merge($result, [
@@ -60,6 +62,7 @@ class MetaAttachmentService
             $recipientId,
             $uploadEntityId,
             $instagramPlatform,
+            $messaging,
         );
 
         return [
@@ -171,6 +174,7 @@ class MetaAttachmentService
         ?string $mimeType,
         string $recipientId,
         string $igUserId,
+        array $messaging = [],
     ): array {
         $publicUrl = $this->publishTemporaryAudio($filePath, $originalName);
         $token = MetaMessagingSupport::normalizeAccessToken((string) $integration->api_token);
@@ -179,7 +183,7 @@ class MetaAttachmentService
 
         $response = MetaMessagingSupport::client($token)->post($url, [
             'recipient' => ['id' => $recipientId],
-            'messaging_type' => 'RESPONSE',
+            ...$this->messagingFields($messaging),
             'message' => [
                 'attachment' => [
                     'type' => 'audio',
@@ -207,6 +211,7 @@ class MetaAttachmentService
         string $recipientId,
         string $pageId,
         bool $instagramPlatform,
+        array $messaging = [],
     ): string {
         $attachmentId = $this->uploadReusableAudioAttachment(
             $integration,
@@ -223,6 +228,7 @@ class MetaAttachmentService
             $pageId,
             $attachmentId,
             $instagramPlatform,
+            $messaging,
         );
     }
 
@@ -276,13 +282,14 @@ class MetaAttachmentService
         string $pageId,
         string $attachmentId,
         bool $instagramPlatform,
+        array $messaging = [],
     ): string {
         $token = MetaMessagingSupport::normalizeAccessToken((string) $integration->api_token);
         $url = MetaMessagingSupport::graphUrl("{$pageId}/messages", $instagramPlatform ? 'instagram' : null);
 
         $response = MetaMessagingSupport::client($token)->post($url, [
             'recipient' => ['id' => $recipientId],
-            'messaging_type' => 'RESPONSE',
+            ...$this->messagingFields($messaging),
             'message' => [
                 'attachment' => [
                     'type' => 'audio',
@@ -311,6 +318,7 @@ class MetaAttachmentService
         string $messagesEntityId,
         ?string $uploadEntityId = null,
         bool $instagramPlatform = false,
+        array $messaging = [],
     ): array {
         if ($authMode === 'instagram_login') {
             $publicUrl = $this->publishTemporaryImageForSend($filePath, $originalName);
@@ -319,7 +327,7 @@ class MetaAttachmentService
 
             $response = MetaMessagingSupport::client($token)->post($url, [
                 'recipient' => ['id' => $recipientId],
-                'messaging_type' => 'RESPONSE',
+                ...$this->messagingFields($messaging),
                 'message' => [
                     'attachment' => [
                         'type' => 'image',
@@ -359,6 +367,7 @@ class MetaAttachmentService
             $messagesEntityId,
             $attachmentId,
             $instagramPlatform,
+            $messaging,
         );
 
         return [
@@ -422,13 +431,14 @@ class MetaAttachmentService
         string $pageId,
         string $attachmentId,
         bool $instagramPlatform,
+        array $messaging = [],
     ): string {
         $token = MetaMessagingSupport::normalizeAccessToken((string) $integration->api_token);
         $url = MetaMessagingSupport::graphUrl("{$pageId}/messages", $instagramPlatform ? 'instagram' : null);
 
         $response = MetaMessagingSupport::client($token)->post($url, [
             'recipient' => ['id' => $recipientId],
-            'messaging_type' => 'RESPONSE',
+            ...$this->messagingFields($messaging),
             'message' => [
                 'attachment' => [
                     'type' => 'image',
@@ -581,6 +591,23 @@ class MetaAttachmentService
         );
 
         return 'public/messenger/sent/'.$companyId.'/'.$filename;
+    }
+
+    /**
+     * @param  array{messaging_type?: string, tag?: string}  $messaging
+     * @return array{messaging_type: string, tag?: string}
+     */
+    protected function messagingFields(array $messaging): array
+    {
+        $fields = [
+            'messaging_type' => (string) ($messaging['messaging_type'] ?? 'RESPONSE'),
+        ];
+
+        if (($messaging['tag'] ?? '') !== '') {
+            $fields['tag'] = (string) $messaging['tag'];
+        }
+
+        return $fields;
     }
 
     public function storeInboundBytes(int $companyId, string $contents, string $extension): string

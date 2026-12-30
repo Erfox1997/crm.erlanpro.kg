@@ -7,6 +7,7 @@ use App\Models\CompanyIntegration;
 use App\Models\MessengerConversation;
 use App\Models\MessengerMessage;
 use App\Services\Messenger\ChatDistributionService;
+use App\Services\Meta\ConversationReplyWindow;
 use App\Services\Meta\MetaAttachmentService;
 use App\Services\Meta\MetaMessagingSupport;
 use Illuminate\Http\Client\PendingRequest;
@@ -949,6 +950,7 @@ class InstagramMessengerService
 
         $authMode = $this->authMode($integration);
         $pageId = (string) ($integration->metadata['page_id'] ?? '');
+        $messaging = ConversationReplyWindow::instagramSendFields($conversation);
 
         if ($authMode === 'facebook_login') {
             if ($pageId === '') {
@@ -960,7 +962,7 @@ class InstagramMessengerService
                 [
                     'recipient' => ['id' => $conversation->participant_id],
                     'message' => ['text' => $text],
-                    'messaging_type' => 'RESPONSE',
+                    ...$messaging,
                 ],
             );
         } else {
@@ -969,6 +971,7 @@ class InstagramMessengerService
                 [
                     'recipient' => ['id' => $conversation->participant_id],
                     'message' => ['text' => $text],
+                    ...$messaging,
                 ],
             );
         }
@@ -1032,6 +1035,7 @@ class InstagramMessengerService
             $messagesEntityId,
             $uploadEntityId,
             $instagramPlatform,
+            ConversationReplyWindow::instagramSendFields($conversation),
         );
 
         $storedPath = $this->metaAttachments->storeSentAudioCopy(
@@ -1103,6 +1107,7 @@ class InstagramMessengerService
             $messagesEntityId,
             $uploadEntityId,
             $instagramPlatform,
+            ConversationReplyWindow::instagramSendFields($conversation),
         );
 
         $storedPath = $this->metaAttachments->storeSentImageCopy(

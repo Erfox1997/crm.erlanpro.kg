@@ -7,6 +7,7 @@ use App\Models\CompanyIntegration;
 use App\Models\MessengerConversation;
 use App\Models\MessengerMessage;
 use App\Services\Messenger\ChatDistributionService;
+use App\Services\Meta\ConversationReplyWindow;
 use App\Services\Meta\MetaAttachmentService;
 use App\Services\Meta\MetaMessagingSupport;
 use Illuminate\Support\Carbon;
@@ -104,6 +105,8 @@ class WhatsappCloudService
         MessengerConversation $conversation,
         string $text,
     ): MessengerMessage {
+        ConversationReplyWindow::assertWhatsappWindowOpen($conversation);
+
         $phoneNumberId = (string) ($integration->metadata['phone_number_id'] ?? $integration->external_account_id ?? '');
         $recipient = $this->recipientFields($conversation);
 
@@ -709,6 +712,8 @@ class WhatsappCloudService
         ?string $caption,
         bool $voice,
     ): MessengerMessage {
+        ConversationReplyWindow::assertWhatsappWindowOpen($conversation);
+
         $phoneNumberId = (string) ($integration->metadata['phone_number_id'] ?? $integration->external_account_id ?? '');
         $recipient = $this->recipientFields($conversation);
 
@@ -1397,5 +1402,205 @@ class WhatsappCloudService
                 default => 'bin',
             },
         };
+    }
+
+    /**
+     * @return list<array{id: string, name: string, language: string, status: string, category: string, body: string, variables: list<string>}>
+     */
+    public function listTemplates(CompanyIntegration $integration): array
+    {
+        $wabaId = $this->wabaId($integration);
+        $response = MetaMessagingSupport::client((string) $integration->api_token)->get(
+            MetaMessagingSupport::graphUrl($wabaId.'/message_templates'),
+            [
+                'fields' => 'id,name,language,status,category,components',
+                'limit' => 100,
+            ],
+        );
+
+        if (! $response->successful()) {
+            throw new \RuntimeException(MetaMessagingSupport::formatGraphError(
+                $response->json(),
+                __('Не удалось получить шаблоны WhatsApp.'),
+            ));
+        }
+
+        $templates = [];
+        foreach ($response->json('data') ?? [] as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $body = $this->templateBody($row);
+            $templates[] = [
+                'id' => (string) ($row['id'] ?? ''),
+                'name' => (string) ($row['name'] ?? ''),
+                'language' => (string) ($row['language'] ?? ''),
+                'status' => strtoupper((string) ($row['status'] ?? '')),
+                'category' => strtoupper((string) ($row['category'] ?? '')),
+                'body' => $body,
+                'variables' => $this->templateVariables($body),
+            ];
+        }
+
+        return $templates;
+    }
+
+    /**
+     * @param  array{name: string, language: string, category: string, body: string, examples?: list<string>}  $input
+     * @return array{id: string, status: string}
+     */
+    public function createTemplate(CompanyIntegration $integration, array $input): array
+    {
+        $name = strtolower(trim($input['name']));
+        $language = trim($input['language']);
+        $category = strtoupper(trim($input['category']));
+        $body = trim($input['body']);
+        $variables = $this->templateVariables($body);
+        $examples = array_values($input['examples'] ?? []);
+
+        if ($variables !== [] && count($examples) < count($variables)) {
+            throw new \RuntimeException(__('Для каждого поля шаблона нужен пример значения.'));
+        }
+
+        $component = [
+            'type' => 'BODY',
+            'text' => $body,
+        ];
+
+        if ($variables !== []) {
+            $component['example'] = [
+                'body_text' => [array_slice($examples, 0, count($variables))],
+            ];
+        }
+
+        $response = MetaMessagingSupport::client((string) $integration->api_token)->post(
+            MetaMessagingSupport::graphUrl($this->wabaId($integration).'/message_templates'),
+            [
+                'name' => $name,
+                'language' => $language,
+                'category' => $category,
+                'components' => [$component],
+            ],
+        );
+
+        if (! $response->successful()) {
+            throw new \RuntimeException(MetaMessagingSupport::formatGraphError(
+                $response->json(),
+                __('Meta не приняла шаблон WhatsApp.'),
+            ));
+        }
+
+        return [
+            'id' => (string) ($response->json('id') ?? ''),
+            'status' => strtoupper((string) ($response->json('status') ?? 'PENDING')),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $parameters
+     */
+    public function sendTemplateMessage(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        string $name,
+        string $language,
+        array $parameters = [],
+        string $preview = '',
+    ): MessengerMessage {
+        $phoneNumberId = (string) ($integration->metadata['phone_number_id'] ?? $integration->external_account_id ?? '');
+        $recipient = $this->recipientFields($conversation);
+
+        if ($phoneNumberId === '' || $recipient === []) {
+            throw new \RuntimeException(__('WhatsApp не настроен: нет номера получателя.'));
+        }
+
+        $template = [
+            'name' => $name,
+            'language' => ['code' => $language],
+        ];
+
+        if ($parameters !== []) {
+            $items = [];
+            foreach ($parameters as $key => $value) {
+                $item = [
+                    'type' => 'text',
+                    'text' => trim((string) $value),
+                ];
+                if (! is_int($key) && preg_match('/^[a-z_][a-z0-9_]*$/', (string) $key) === 1) {
+                    $item['parameter_name'] = (string) $key;
+                }
+                $items[] = $item;
+            }
+
+            $template['components'] = [[
+                'type' => 'body',
+                'parameters' => $items,
+            ]];
+        }
+
+        $response = MetaMessagingSupport::client((string) $integration->api_token)->post(
+            MetaMessagingSupport::graphUrl($phoneNumberId.'/messages'),
+            [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => 'individual',
+                ...$recipient,
+                'type' => 'template',
+                'template' => $template,
+            ],
+        );
+
+        if (! $response->successful()) {
+            $this->logSendFailure($response->json(), $phoneNumberId, isset($recipient['recipient']) ? 'bsuid' : 'phone');
+
+            throw new \RuntimeException($this->describeSendError($response->json()));
+        }
+
+        $messageId = (string) ($response->json('messages.0.id') ?? '');
+        $body = trim($preview) !== '' ? trim($preview) : $name;
+
+        return MessengerMessage::query()->create([
+            'company_id' => $integration->company_id,
+            'messenger_conversation_id' => $conversation->id,
+            'direction' => 'outbound',
+            'external_id' => $messageId !== '' ? $messageId : null,
+            'body' => $body,
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function templateVariables(string $body): array
+    {
+        preg_match_all('/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/', $body, $matches);
+
+        return array_values(array_unique($matches[1] ?? []));
+    }
+
+    protected function wabaId(CompanyIntegration $integration): string
+    {
+        $wabaId = trim((string) ($integration->metadata['business_account_id'] ?? ''));
+        if ($wabaId === '') {
+            throw new \RuntimeException(__('У подключённого WhatsApp нет ID бизнес-аккаунта для шаблонов.'));
+        }
+
+        return $wabaId;
+    }
+
+    /**
+     * @param  array<string, mixed>  $template
+     */
+    protected function templateBody(array $template): string
+    {
+        foreach ($template['components'] ?? [] as $component) {
+            if (is_array($component) && strtoupper((string) ($component['type'] ?? '')) === 'BODY') {
+                return (string) ($component['text'] ?? '');
+            }
+        }
+
+        return '';
     }
 }

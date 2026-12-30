@@ -230,6 +230,10 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::put('/messenger/quick-replies/{quickReply}', [MessengerQuickReplyController::class, 'update'])->name('messenger.quick-replies.update');
     Route::delete('/messenger/quick-replies/{quickReply}', [MessengerQuickReplyController::class, 'destroy'])->name('messenger.quick-replies.destroy');
     Route::post('/messenger/conversations/{conversation}/messages', [MessengerController::class, 'send'])->name('messenger.send');
+    Route::get('/messenger/conversations/{conversation}/whatsapp-templates', [MessengerController::class, 'whatsappTemplates'])
+        ->name('messenger.whatsapp-templates');
+    Route::post('/messenger/conversations/{conversation}/whatsapp-template', [MessengerController::class, 'sendWhatsappTemplate'])
+        ->name('messenger.whatsapp-template.send');
     Route::post('/messenger/conversations/{conversation}/client', [MessengerController::class, 'saveClient'])->name('messenger.save-client');
     Route::post('/messenger/conversations/{conversation}/mark-unread', [MessengerController::class, 'markUnread'])->name('messenger.mark-unread');
     Route::patch('/messenger/conversations/{conversation}/assignee', [MessengerController::class, 'reassign'])->name('messenger.reassign');
@@ -293,6 +297,8 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/integrations/meta/oauth/{provider}/select-page', [MetaOAuthController::class, 'storeSelectedPage'])->name('integrations.meta.oauth.select-page.store');
     Route::post('/integrations/whatsapp/connect', [IntegrationController::class, 'connectWhatsapp'])->name('integrations.whatsapp.connect');
     Route::post('/integrations/whatsapp/embedded-signup', [IntegrationController::class, 'completeWhatsappEmbeddedSignup'])->name('integrations.whatsapp.embedded-signup');
+    Route::get('/integrations/whatsapp/templates', [IntegrationController::class, 'whatsappTemplates'])->name('integrations.whatsapp.templates');
+    Route::post('/integrations/whatsapp/templates', [IntegrationController::class, 'storeWhatsappTemplate'])->name('integrations.whatsapp.templates.store');
     Route::put('/integrations/{provider}', [IntegrationController::class, 'update'])->name('integrations.update');
     Route::delete('/integrations/{provider}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
     Route::get('/tariffs', [TariffController::class, 'index'])->name('tariffs.index');

@@ -24,6 +24,7 @@ use App\Services\Messenger\ChatDistributionService;
 use App\Services\Messenger\MessengerFunnelService;
 use App\Services\Messenger\MessengerSyncService;
 use App\Services\Messenger\MessengerUnreadService;
+use App\Services\Meta\ConversationReplyWindow;
 use App\Services\Meta\MetaAttachmentService;
 use App\Services\Meta\MetaMessagingSupport;
 use App\Services\Shop\ShopIntegrationService;
@@ -1173,6 +1174,70 @@ class MessengerController extends Controller
         }
     }
 
+    public function whatsappTemplates(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $companyId = (int) $user->company_id;
+        abort_unless($conversation->company_id === $companyId, 403);
+        abort_unless($conversation->channel === IntegrationProvider::Whatsapp->value, 404);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+
+        $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
+        if (! $integration) {
+            return response()->json(['message' => __('Официальный WhatsApp не подключён.')], 422);
+        }
+
+        try {
+            $templates = array_values(array_filter(
+                $this->whatsapp->listTemplates($integration),
+                fn (array $template) => ($template['status'] ?? '') === 'APPROVED',
+            ));
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['templates' => $templates]);
+    }
+
+    public function sendWhatsappTemplate(Request $request, MessengerConversation $conversation): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+        $companyId = (int) $user->company_id;
+        abort_unless($conversation->company_id === $companyId, 403);
+        abort_unless($conversation->channel === IntegrationProvider::Whatsapp->value, 404);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:512',
+            'language' => 'required|string|max:15',
+            'parameters' => 'nullable|array',
+            'parameters.*' => 'nullable|string|max:500',
+            'preview' => 'nullable|string|max:2000',
+        ]);
+
+        $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
+        if (! $integration) {
+            return $this->messengerSendError($request, __('Официальный WhatsApp не подключён.'));
+        }
+
+        try {
+            $sentMessage = $this->whatsapp->sendTemplateMessage(
+                $integration,
+                $conversation,
+                (string) $validated['name'],
+                (string) $validated['language'],
+                $validated['parameters'] ?? [],
+                (string) ($validated['preview'] ?? ''),
+            );
+            $this->chatDistribution->claimIfNeeded($conversation, $user);
+            $conversation->update(['last_message_at' => now()]);
+
+            return $this->messengerSendSuccess($request, $conversation, $sentMessage);
+        } catch (\Throwable $e) {
+            return $this->messengerSendError($request, $e->getMessage());
+        }
+    }
+
     public function sendQuickReply(
         Request $request,
         MessengerConversation $conversation,
@@ -1330,6 +1395,7 @@ class MessengerController extends Controller
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
             'send_receipt' => (bool) $conversation->send_receipt,
+            ...ConversationReplyWindow::payload($conversation),
         ];
 
         $funnelDeal = $this->messengerFunnel->dealPayloadForConversation($conversation);
