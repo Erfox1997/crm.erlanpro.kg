@@ -102,9 +102,9 @@ class WhatsappCloudService
         string $text,
     ): MessengerMessage {
         $phoneNumberId = (string) ($integration->metadata['phone_number_id'] ?? $integration->external_account_id ?? '');
-        $to = preg_replace('/\D+/', '', (string) $conversation->participant_id) ?? '';
+        $recipient = $this->recipientFields($conversation);
 
-        if ($phoneNumberId === '' || $to === '') {
+        if ($phoneNumberId === '' || $recipient === []) {
             throw new \RuntimeException(__('WhatsApp не настроен: нет номера получателя.'));
         }
 
@@ -113,7 +113,7 @@ class WhatsappCloudService
             [
                 'messaging_product' => 'whatsapp',
                 'recipient_type' => 'individual',
-                'to' => $to,
+                ...$recipient,
                 'type' => 'text',
                 'text' => [
                     'preview_url' => false,
@@ -124,6 +124,13 @@ class WhatsappCloudService
 
         if (! $response->successful()) {
             $code = (int) ($response->json('error.code') ?? 0);
+            Log::warning('WhatsApp send failed', [
+                'code' => $code,
+                'details' => $response->json('error.error_data.details'),
+                'phone_number_id' => $phoneNumberId,
+                'recipient_kind' => isset($recipient['recipient']) ? 'bsuid' : 'phone',
+            ]);
+
             if ($code === 131047) {
                 throw new \RuntimeException(__('Клиент давно не писал на этот номер. Официальный WhatsApp принимает свободный текст только 24 часа после его сообщения.'));
             }
@@ -279,6 +286,8 @@ class WhatsappCloudService
                     (string) ($thread['id'] ?? $thread['context']['wa_id'] ?? ''),
                     (string) ($thread['context']['user_id'] ?? ''),
                 );
+                $bsuid = $this->whatsappBsuid((string) ($thread['context']['user_id'] ?? ''))
+                    ?: $this->whatsappBsuid((string) ($thread['id'] ?? ''));
                 $username = trim((string) ($thread['context']['username'] ?? ''));
 
                 foreach ($thread['messages'] ?? [] as $message) {
@@ -298,6 +307,7 @@ class WhatsappCloudService
                         $username !== '' ? $username : null,
                         $message,
                         $outbound ? 'outbound' : 'inbound',
+                        $bsuid,
                     )) {
                         $processed++;
                     }
@@ -419,7 +429,14 @@ class WhatsappCloudService
             return false;
         }
 
-        return $this->storeChatMessage($integration, $participantId, null, $echo, 'outbound');
+        return $this->storeChatMessage(
+            $integration,
+            $participantId,
+            null,
+            $echo,
+            'outbound',
+            $this->whatsappBsuid((string) ($echo['to_user_id'] ?? '')),
+        );
     }
 
     /**
@@ -467,11 +484,118 @@ class WhatsappCloudService
             ->first();
     }
 
+    protected function conversationForParticipant(
+        CompanyIntegration $integration,
+        string $participantId,
+        string $bsuid,
+        ?string $name,
+    ): MessengerConversation {
+        $query = MessengerConversation::query()
+            ->where('company_id', $integration->company_id)
+            ->where('channel', IntegrationProvider::Whatsapp->value)
+            ->where('company_integration_id', $integration->id);
+
+        $conversation = (clone $query)->where('participant_id', $participantId)->first();
+
+        if (! $conversation && $bsuid !== '') {
+            $conversation = (clone $query)
+                ->where(function ($inner) use ($bsuid) {
+                    $inner->where('participant_id', $bsuid)
+                        ->orWhere('external_id', $bsuid);
+                })
+                ->first();
+        }
+
+        $phone = $this->whatsappPhone($participantId);
+
+        if (! $conversation) {
+            return MessengerConversation::query()->create([
+                'company_id' => $integration->company_id,
+                'channel' => IntegrationProvider::Whatsapp->value,
+                'company_integration_id' => $integration->id,
+                'participant_id' => $participantId,
+                'participant_name' => $name,
+                'participant_username' => $phone !== '' ? $phone : null,
+                'external_id' => $bsuid !== '' ? $bsuid : null,
+            ]);
+        }
+
+        $updates = [];
+
+        if ($phone !== '' && $conversation->participant_id !== $phone) {
+            $phoneTaken = (clone $query)
+                ->where('participant_id', $phone)
+                ->whereKeyNot($conversation->id)
+                ->exists();
+
+            if (! $phoneTaken) {
+                $updates['participant_id'] = $phone;
+                $updates['participant_username'] = $phone;
+            }
+        }
+
+        if ($bsuid !== '' && blank($conversation->external_id)) {
+            $updates['external_id'] = $bsuid;
+        }
+
+        if ($updates !== []) {
+            $conversation->update($updates);
+        }
+
+        return $conversation->refresh();
+    }
+
     protected function participantId(string $phone, string $userId): string
     {
-        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        $phoneBsuid = $this->whatsappBsuid($phone);
+        if ($phoneBsuid !== '') {
+            $userId = $userId !== '' ? $userId : $phoneBsuid;
+            $phone = '';
+        }
 
-        return $digits !== '' ? $digits : trim($userId);
+        $digits = $this->whatsappPhone($phone);
+        if ($digits !== '') {
+            return $digits;
+        }
+
+        return $this->whatsappBsuid($userId);
+    }
+
+    /**
+     * @return array{to?: string, recipient?: string}
+     */
+    protected function recipientFields(MessengerConversation $conversation): array
+    {
+        $phone = $this->whatsappPhone((string) $conversation->participant_id);
+        if ($phone !== '') {
+            return ['to' => $phone];
+        }
+
+        $bsuid = $this->whatsappBsuid((string) $conversation->participant_id)
+            ?: $this->whatsappBsuid((string) $conversation->external_id);
+
+        return $bsuid !== '' ? ['recipient' => $bsuid] : [];
+    }
+
+    protected function whatsappPhone(string $value): string
+    {
+        if ($this->whatsappBsuid($value) !== '') {
+            return '';
+        }
+
+        $digits = preg_replace('/\D+/', '', $value) ?? '';
+        $length = strlen($digits);
+
+        return $length >= 8 && $length <= 15 ? $digits : '';
+    }
+
+    protected function whatsappBsuid(string $value): string
+    {
+        $value = trim($value);
+
+        return preg_match('/^[A-Za-z]{2}(?:\.ENT)?\.[A-Za-z0-9]{6,128}$/', $value) === 1
+            ? $value
+            : '';
     }
 
     /**
@@ -505,6 +629,8 @@ class WhatsappCloudService
             (string) ($message['from'] ?? ''),
             (string) ($message['from_user_id'] ?? ''),
         );
+        $bsuid = $this->whatsappBsuid((string) ($message['from_user_id'] ?? ''))
+            ?: $this->whatsappBsuid((string) ($message['from'] ?? ''));
 
         if ($externalId === '' || $from === '') {
             return false;
@@ -520,7 +646,8 @@ class WhatsappCloudService
                 (string) ($contact['wa_id'] ?? ''),
                 (string) ($contact['user_id'] ?? ''),
             );
-            if ($contactId === $from) {
+            $contactBsuid = $this->whatsappBsuid((string) ($contact['user_id'] ?? ''));
+            if ($contactId === $from || ($bsuid !== '' && $contactBsuid === $bsuid)) {
                 $name = trim((string) ($contact['profile']['name'] ?? $contact['profile']['username'] ?? ''));
                 break;
             }
@@ -532,6 +659,7 @@ class WhatsappCloudService
             $name !== '' ? $name : null,
             $message,
             'inbound',
+            $bsuid,
         );
     }
 
@@ -544,30 +672,20 @@ class WhatsappCloudService
         ?string $name,
         array $message,
         string $direction,
+        string $bsuid = '',
     ): bool {
         $externalId = (string) ($message['id'] ?? '');
+        $bsuid = $this->whatsappBsuid($bsuid) ?: $this->whatsappBsuid($participantId);
 
         if ($externalId === '' || $participantId === '') {
             return false;
         }
 
-        $conversation = MessengerConversation::query()->firstOrCreate(
-            [
-                'company_id' => $integration->company_id,
-                'channel' => IntegrationProvider::Whatsapp->value,
-                'company_integration_id' => $integration->id,
-                'participant_id' => $participantId,
-            ],
-            [
-                'participant_name' => $name,
-                'participant_username' => $participantId,
-            ],
-        );
+        $conversation = $this->conversationForParticipant($integration, $participantId, $bsuid, $name);
 
         if ($name && blank($conversation->participant_name)) {
             $conversation->update([
                 'participant_name' => $name,
-                'participant_username' => $participantId,
             ]);
         }
 

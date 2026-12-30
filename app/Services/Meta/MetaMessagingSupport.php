@@ -81,6 +81,11 @@ class MetaMessagingSupport
             return $message.' '.__('Проверьте права приложения Meta и что клиент писал в Direct недавно.');
         }
 
+        $details = trim((string) data_get($error, 'error_data.details', ''));
+        if ($details !== '' && ! str_contains($message, $details)) {
+            $message = trim($message.' '.$details);
+        }
+
         return $message !== '' ? $message : ($fallback !== '' ? $fallback : __('Ошибка Meta API.'));
     }
 }
