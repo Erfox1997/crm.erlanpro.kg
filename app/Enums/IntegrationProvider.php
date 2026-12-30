@@ -16,8 +16,8 @@ enum IntegrationProvider: string
     public function label(): string
     {
         return match ($this) {
-            self::Wappi => 'WhatsApp',
-            self::Whatsapp => app()->getLocale() === 'en' ? 'Official WhatsApp' : 'WhatsApp официальный',
+            self::Wappi => 'wappi',
+            self::Whatsapp => 'Whatsapp',
             self::Instagram => 'Instagram',
             self::Telegram => 'Telegram',
             self::Facebook => 'Facebook',

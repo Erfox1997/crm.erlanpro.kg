@@ -881,7 +881,7 @@
     "modelHint": "Если модель недоступна в Limits проекта OpenAI — выберите другую или разрешите её в настройках проекта.",
     "newToken": "Новый токен",
     "apiTokenGeneric": "API токен",
-    "whatsappOfficial": "WhatsApp официальный",
+    "whatsappOfficial": "Whatsapp",
     "whatsappTestConnected": "Подключен тестовый номер",
     "whatsappTestNumber": "тестовый",
     "whatsappConnect": "Подключить WhatsApp",

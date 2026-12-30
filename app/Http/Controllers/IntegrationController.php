@@ -160,13 +160,14 @@ class IntegrationController extends Controller
             }
 
             if ($provider === IntegrationProvider::Wappi) {
-                $item['profile_id'] = $metadata['profile_id'] ?? null;
+                $item['profile_id'] = $hasToken ? ($metadata['profile_id'] ?? null) : null;
 
                 if ($hasToken) {
                     $item['account'] = [
                         'name' => $metadata['profile_name'] ?? null,
                         'profile_id' => $metadata['profile_id'] ?? null,
                     ];
+                    $item['key_hint'] = $this->maskSecret($record?->api_token);
                 }
             }
 
@@ -188,16 +189,18 @@ class IntegrationController extends Controller
                     $item['account'] = [
                         'name' => $item['model'],
                     ];
+                    $item['key_hint'] = $this->maskSecret($record?->api_token);
                 }
             }
 
             if ($provider === IntegrationProvider::Shop) {
-                $item['shop_url'] = $metadata['shop_url'] ?? '';
+                $item['shop_url'] = $hasToken ? ($metadata['shop_url'] ?? '') : '';
 
                 if ($hasToken) {
                     $item['account'] = [
                         'name' => $metadata['shop_name'] ?? $item['shop_url'],
                     ];
+                    $item['key_hint'] = $this->maskSecret($record?->api_token);
                 }
             }
 
@@ -243,13 +246,14 @@ class IntegrationController extends Controller
         }
 
         if ($integrationProvider === IntegrationProvider::Wappi) {
+            $rules['api_token'] = 'nullable|string|max:2000';
             $rules['profile_id'] = 'required|string|max:255';
         }
 
         if ($integrationProvider === IntegrationProvider::Shop) {
             $rules = [
                 'api_token' => 'required|string|max:2000',
-                'shop_url' => 'required|string|max:500',
+                'shop_url' => 'required|url|max:500',
             ];
         }
 
@@ -269,9 +273,21 @@ class IntegrationController extends Controller
                 ->where('provider', $integrationProvider->value)
                 ->first();
 
+            $apiToken = trim($apiToken);
+            if ($apiToken === '') {
+                $apiToken = (string) ($existing?->api_token ?? '');
+            }
+
+            if ($apiToken === '') {
+                return back()->withErrors([
+                    'api_token' => __('Укажите токен API.'),
+                ]);
+            }
+
             $metadata = $existing?->metadata ?? [];
             $metadata['profile_id'] = trim($validated['profile_id']);
 
+            $attributes['api_token'] = $apiToken;
             $attributes['metadata'] = $metadata;
         }
 
@@ -506,5 +522,20 @@ class IntegrationController extends Controller
         return back()->with('success', __('Интеграция :name отключена.', [
             'name' => $integrationProvider->label(),
         ]));
+    }
+
+    protected function maskSecret(mixed $secret): ?string
+    {
+        try {
+            $value = trim((string) $secret);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($value === '') {
+            return null;
+        }
+
+        return '••••'.mb_substr($value, -4);
     }
 }

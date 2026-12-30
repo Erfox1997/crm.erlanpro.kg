@@ -8,7 +8,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
@@ -72,6 +72,35 @@ const showManualToken = reactive({
 
 function openIntegration(provider) {
     selectedProvider.value = provider;
+    resetSecretFields(provider);
+    nextTick(() => {
+        window.setTimeout(() => {
+            if (provider === 'shop' && shopUrlInputs.shop.includes('@')) {
+                resetSecretFields(provider);
+            }
+        }, 250);
+    });
+}
+
+function resetSecretFields(provider) {
+    const item = integrationItems.value.find((row) => row.provider === provider);
+
+    if (provider === 'shop') {
+        shopUrlInputs.shop = item?.has_token ? (item.shop_url ?? '') : '';
+        tokenInputs.shop = '';
+    }
+
+    if (provider === 'chatgpt') {
+        tokenInputs.chatgpt = '';
+    }
+
+    if (provider === 'wappi') {
+        tokenInputs.wappi = '';
+    }
+
+    if (provider === 'telegram') {
+        tokenInputs.telegram = '';
+    }
 }
 
 function closeIntegration() {
@@ -81,7 +110,15 @@ function closeIntegration() {
 }
 
 function providerTitle(item) {
-    return item.provider === 'whatsapp' ? t('integrations.whatsappOfficial') : item.name;
+    if (item.provider === 'wappi') {
+        return 'wappi';
+    }
+
+    if (item.provider === 'whatsapp') {
+        return 'Whatsapp';
+    }
+
+    return item.name;
 }
 
 function statusLabel(item) {
@@ -117,7 +154,7 @@ const shopUrlInputs = reactive(
     Object.fromEntries(
         integrationItems.value.map((item) => [
             item.provider,
-            item.provider === 'shop' ? (item.shop_url ?? '') : '',
+            item.provider === 'shop' && item.has_token ? (item.shop_url ?? '') : '',
         ]),
     ),
 );
@@ -422,11 +459,12 @@ function shopCanSave() {
 
 function wappiCanSave() {
     const form = forms.wappi;
+    const item = integrationItems.value.find((row) => row.provider === 'wappi');
 
     return (
         !form.processing &&
-        tokenInputs.wappi?.trim() &&
-        profileIdInputs.wappi?.trim()
+        !!profileIdInputs.wappi?.trim() &&
+        (!!tokenInputs.wappi?.trim() || !!item?.has_token)
     );
 }
 </script>
@@ -624,10 +662,16 @@ function wappiCanSave() {
                     @submit.prevent="saveWappi()"
                 >
                     <p
-                        v-if="selectedItem.account?.name || selectedItem.account?.profile_id"
+                        v-if="selectedItem.has_token && (selectedItem.account?.name || selectedItem.account?.profile_id)"
                         class="text-sm font-medium text-slate-800"
                     >
                         {{ selectedItem.account.name || selectedItem.account.profile_id }}
+                    </p>
+                    <p
+                        v-if="selectedItem.has_token && selectedItem.key_hint"
+                        class="font-mono text-sm text-slate-700"
+                    >
+                        {{ selectedItem.key_hint }}
                     </p>
                     <div>
                         <InputLabel for="wappi_api_token" :value="t('integrations.apiToken')" />
@@ -719,16 +763,32 @@ function wappiCanSave() {
                 <form
                     v-else-if="isShopProvider(selectedItem.provider)"
                     class="mt-5 space-y-4"
+                    autocomplete="off"
                     @submit.prevent="saveShop()"
                 >
+                    <p
+                        v-if="selectedItem.has_token && selectedItem.shop_url"
+                        class="text-sm font-medium text-slate-800"
+                    >
+                        {{ selectedItem.shop_url }}
+                    </p>
+                    <p
+                        v-if="selectedItem.has_token && selectedItem.key_hint"
+                        class="font-mono text-sm text-slate-700"
+                    >
+                        {{ selectedItem.key_hint }}
+                    </p>
                     <div>
                         <InputLabel for="shop_url" :value="t('integrations.shopUrl')" />
                         <TextInput
                             id="shop_url"
                             v-model="shopUrlInputs.shop"
                             type="url"
+                            name="shop-store-url"
                             class="mt-1 block w-full font-mono text-sm"
                             autocomplete="off"
+                            readonly
+                            @focus="$event.target.removeAttribute('readonly')"
                         />
                         <InputError class="mt-2" :message="forms.shop?.errors?.shop_url" />
                     </div>
@@ -738,8 +798,11 @@ function wappiCanSave() {
                             id="shop_api_token"
                             v-model="tokenInputs.shop"
                             type="password"
+                            name="shop-store-key"
                             class="mt-1 block w-full font-mono text-sm"
-                            autocomplete="off"
+                            autocomplete="new-password"
+                            readonly
+                            @focus="$event.target.removeAttribute('readonly')"
                         />
                         <InputError class="mt-2" :message="forms.shop?.errors?.api_token" />
                     </div>
@@ -760,16 +823,26 @@ function wappiCanSave() {
                 <form
                     v-else-if="isChatGptProvider(selectedItem.provider)"
                     class="mt-5 space-y-4"
+                    autocomplete="off"
                     @submit.prevent="saveToken(selectedItem.provider)"
                 >
+                    <p
+                        v-if="selectedItem.has_token && selectedItem.key_hint"
+                        class="font-mono text-sm text-slate-700"
+                    >
+                        {{ selectedItem.key_hint }}
+                    </p>
                     <div>
                         <InputLabel for="chatgpt_api_token" :value="t('integrations.openaiKey')" />
                         <TextInput
                             id="chatgpt_api_token"
                             v-model="tokenInputs.chatgpt"
                             type="password"
+                            name="chatgpt-api-key"
                             class="mt-1 block w-full font-mono text-sm"
-                            autocomplete="off"
+                            autocomplete="new-password"
+                            readonly
+                            @focus="$event.target.removeAttribute('readonly')"
                         />
                         <InputError class="mt-2" :message="forms.chatgpt?.errors?.api_token" />
                     </div>
