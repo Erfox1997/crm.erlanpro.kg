@@ -2324,11 +2324,21 @@ function onMessageInputKeydown(event) {
         }
     }
 
-    // Enter = new line (especially on mobile). Ctrl/Cmd+Enter = send.
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        sendMessage();
+    if (event.key !== 'Enter' || event.isComposing || event.shiftKey) {
+        return;
     }
+
+    // Phone keyboard: Enter only inserts a new line. Desktop: Enter sends.
+    if (!enterSendsMessage() && !event.ctrlKey && !event.metaKey) {
+        return;
+    }
+
+    event.preventDefault();
+    sendMessage();
+}
+
+function enterSendsMessage() {
+    return window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches;
 }
 
 function resizeMessageInput() {
