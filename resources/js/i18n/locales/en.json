@@ -87,6 +87,8 @@
     "chatDistribution": "Chat routing",
     "mobileApp": "App",
     "installApp": "Install app",
+    "enableNotifications": "Enable notifications",
+    "notificationsBlocked": "Notifications blocked",
     "installAppHint": "If no install window appears: in Chrome or Edge open the three-dot menu and choose “Install ErlanPro”. In Yandex Browser use the menu, then “Add shortcut to desktop”.",
     "profile": "Profile",
     "logout": "Log out",

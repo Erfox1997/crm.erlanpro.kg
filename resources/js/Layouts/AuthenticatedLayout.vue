@@ -1,6 +1,7 @@
 ﻿<script setup>
 import BrandLogo from '@/Components/BrandLogo.vue';
 import InstallAppButton from '@/Components/InstallAppButton.vue';
+import WebPushButton from '@/Components/WebPushButton.vue';
 import MobileAppUpdateGate from '@/Components/MobileAppUpdateGate.vue';
 import CrmNavIcon from '@/Components/CrmNavIcon.vue';
 import CrmSidebarLink from '@/Components/CrmSidebarLink.vue';
@@ -591,6 +592,7 @@ onUnmounted(() => {
                     </div>
                 </div>
                 <InstallAppButton class="mb-2" :collapsed="collapseLabels" />
+                <WebPushButton class="mb-2" :collapsed="collapseLabels" />
                 <button
                     v-if="canClearChats"
                     type="button"

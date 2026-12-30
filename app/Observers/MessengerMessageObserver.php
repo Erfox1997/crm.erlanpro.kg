@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Models\MessengerMessage;
 use App\Services\Messenger\MessengerFunnelService;
 use App\Services\Push\FcmPushService;
+use App\Services\Push\WebPushService;
 use App\Services\Telegram\ManagerTelegramBotService;
 
 class MessengerMessageObserver
@@ -12,6 +13,7 @@ class MessengerMessageObserver
     public function __construct(
         private ManagerTelegramBotService $managerBot,
         private FcmPushService $fcm,
+        private WebPushService $webPush,
         private MessengerFunnelService $messengerFunnel,
     ) {}
 
@@ -40,6 +42,12 @@ class MessengerMessageObserver
             $this->fcm->notifyNewInboundMessage($message);
         } catch (\Throwable) {
             // Never break inbound webhook processing because of FCM.
+        }
+
+        try {
+            $this->webPush->notifyNewInboundMessage($message);
+        } catch (\Throwable) {
+            // Never break inbound webhook processing because of web push.
         }
     }
 }

@@ -114,6 +114,12 @@ return [
         'credentials' => env('FCM_CREDENTIALS', 'storage/app/firebase-credentials.json'),
     ],
 
+    'webpush' => [
+        'subject' => env('VAPID_SUBJECT', 'https://crm.erlanpro.kg'),
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+    ],
+
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),

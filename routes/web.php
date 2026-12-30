@@ -24,6 +24,7 @@ use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\FunnelController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\DevicePushTokenController;
+use App\Http\Controllers\WebPushController;
 use App\Http\Controllers\MobileAppController;
 use App\Http\Controllers\MobileAppPageController;
 use App\Http\Controllers\MessengerController;
@@ -208,6 +209,9 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/messenger/ai-improve', [MessengerController::class, 'improveWithAi'])->name('messenger.ai-improve');
     Route::post('/device-tokens', [DevicePushTokenController::class, 'store'])->name('device-tokens.store');
     Route::delete('/device-tokens', [DevicePushTokenController::class, 'destroy'])->name('device-tokens.destroy');
+    Route::get('/web-push/public-key', [WebPushController::class, 'publicKey'])->name('web-push.public-key');
+    Route::post('/web-push/subscriptions', [WebPushController::class, 'store'])->name('web-push.subscriptions.store');
+    Route::delete('/web-push/subscriptions', [WebPushController::class, 'destroy'])->name('web-push.subscriptions.destroy');
     Route::get('/comments', [CommentsController::class, 'index'])->name('comments.index');
     Route::post('/comments/sync', [CommentsController::class, 'sync'])->name('comments.sync');
     Route::post('/comments/{comment}/reply', [CommentsController::class, 'reply'])->name('comments.reply');

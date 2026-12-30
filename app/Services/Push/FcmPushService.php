@@ -259,7 +259,7 @@ class FcmPushService
     /**
      * @return Collection<int, User>
      */
-    protected function recipientsForConversation(MessengerConversation $conversation): Collection
+    public function recipientsForConversation(MessengerConversation $conversation): Collection
     {
         $query = User::query()
             ->where('company_id', $conversation->company_id);
