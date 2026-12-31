@@ -114,6 +114,14 @@ class BroadcastController extends Controller
             ]);
         }
 
+        if (in_array($validated['channel'], [IntegrationProvider::Wappi->value, IntegrationProvider::WappiErfox->value], true)) {
+            $request->validate([
+                'unofficial_whatsapp_acknowledged' => ['accepted'],
+            ], [
+                'unofficial_whatsapp_acknowledged.accepted' => __('Подтвердите, что принимаете риск блокировки номера.'),
+            ]);
+        }
+
         $campaign = $this->campaigns->create(
             $companyId,
             (int) $request->user()->id,

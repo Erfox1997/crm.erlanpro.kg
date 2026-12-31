@@ -396,7 +396,7 @@ class WappiErfoxIntegrationTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('messenger.send', $conversation), [
-                'audio' => UploadedFile::fake()->create('voice.webm', 20, 'audio/webm'),
+                'audio' => $this->silentWavUpload(),
             ], ['Accept' => 'application/json'])
             ->assertOk();
 
@@ -406,10 +406,14 @@ class WappiErfoxIntegrationTest extends TestCase
 
         $this->assertNotNull($message);
         $this->assertSame('audio', $message->attachments[0]['type'] ?? null);
+        $this->assertSame('voice.ogg', $message->attachments[0]['name'] ?? null);
+        $this->assertSame('audio/ogg', $message->attachments[0]['mime_type'] ?? null);
 
         Http::assertSent(function (Request $request) {
             return $request->url() === 'https://wappi.erfox.kg/api/v1/messages'
-                && $request->isMultipart();
+                && $request->isMultipart()
+                && str_contains($request->body(), 'voice.ogg')
+                && str_contains($request->body(), 'ptt');
         });
     }
 
@@ -536,6 +540,18 @@ class WappiErfoxIntegrationTest extends TestCase
             'participant_name' => 'Клиент',
             'participant_username' => '996555112233',
         ]);
+    }
+
+    protected function silentWavUpload(): UploadedFile
+    {
+        $sampleRate = 8000;
+        $samples = 800;
+        $dataSize = $samples * 2;
+        $wav = 'RIFF'.pack('V', 36 + $dataSize).'WAVEfmt '.pack('V', 16).pack('v', 1).pack('v', 1)
+            .pack('V', $sampleRate).pack('V', $sampleRate * 2).pack('v', 2).pack('v', 16)
+            .'data'.pack('V', $dataSize).str_repeat("\0", $dataSize);
+
+        return UploadedFile::fake()->createWithContent('voice.wav', $wav);
     }
 
     protected function connectErfox(Company $company, string $profileId = '843b8144-6d6d-4992-b250-1ec473b96f0c'): CompanyIntegration

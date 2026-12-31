@@ -53,16 +53,22 @@ class WappiErfoxApiClient
         array $fields,
         string $filePath,
         string $fileName,
+        ?string $mimeType = null,
     ): Response {
         $handle = fopen($filePath, 'r');
         if ($handle === false) {
             throw new \RuntimeException(__('Не удалось прочитать файл.'));
         }
 
+        $headers = [];
+        if (is_string($mimeType) && trim($mimeType) !== '') {
+            $headers['Content-Type'] = trim($mimeType);
+        }
+
         try {
             return $this->request($integration)
                 ->timeout(60)
-                ->attach('file', $handle, $fileName)
+                ->attach('file', $handle, $fileName, $headers)
                 ->post($this->url($path), $fields);
         } finally {
             if (is_resource($handle)) {

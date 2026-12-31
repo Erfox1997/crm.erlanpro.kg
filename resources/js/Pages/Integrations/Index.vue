@@ -559,6 +559,7 @@ const routingForm = useForm({
 });
 
 const routingChannels = computed(() => asList(props.whatsappRouting?.connected));
+const routingModalOpen = ref(false);
 
 watch(
     () => props.whatsappRouting,
@@ -568,9 +569,32 @@ watch(
     },
 );
 
+function routingChannelLabel(value) {
+    return routingChannels.value.find((channel) => channel.value === value)?.label || value || '';
+}
+
+const routingSummary = computed(() => t('integrations.whatsappRoutingSummary', {
+    chat: routingChannelLabel(props.whatsappRouting?.chat_channel),
+    broadcast: routingChannelLabel(props.whatsappRouting?.broadcast_channel),
+}));
+
+function openRoutingModal() {
+    routingForm.chat_channel = props.whatsappRouting?.chat_channel || '';
+    routingForm.broadcast_channel = props.whatsappRouting?.broadcast_channel || '';
+    routingForm.clearErrors();
+    routingModalOpen.value = true;
+}
+
+function closeRoutingModal() {
+    routingModalOpen.value = false;
+}
+
 function saveWhatsappRouting() {
     routingForm.put(route('integrations.whatsapp-routing'), {
         preserveScroll: true,
+        onSuccess: () => {
+            routingModalOpen.value = false;
+        },
     });
 }
 
@@ -625,54 +649,23 @@ function wappiCanSave() {
                     {{ page.props.flash.success }}
                 </div>
 
-                <div
-                    v-if="routingChannels.length"
-                    class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                    <h2 class="text-lg font-semibold text-slate-900">{{ t('integrations.whatsappRoutingTitle') }}</h2>
-                    <p class="mt-1 text-sm text-slate-500">{{ t('integrations.whatsappRoutingHint') }}</p>
-                    <form class="mt-4 grid gap-4 sm:grid-cols-2" @submit.prevent="saveWhatsappRouting">
-                        <div>
-                            <InputLabel :value="t('integrations.whatsappChatChannel')" />
-                            <select
-                                v-model="routingForm.chat_channel"
-                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
-                            >
-                                <option
-                                    v-for="channel in routingChannels"
-                                    :key="'chat-' + channel.value"
-                                    :value="channel.value"
-                                >
-                                    {{ channel.label }}
-                                </option>
-                            </select>
-                            <InputError class="mt-2" :message="routingForm.errors.chat_channel" />
-                        </div>
-                        <div>
-                            <InputLabel :value="t('integrations.whatsappBroadcastChannel')" />
-                            <select
-                                v-model="routingForm.broadcast_channel"
-                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
-                            >
-                                <option
-                                    v-for="channel in routingChannels"
-                                    :key="'broadcast-' + channel.value"
-                                    :value="channel.value"
-                                >
-                                    {{ channel.label }}
-                                </option>
-                            </select>
-                            <InputError class="mt-2" :message="routingForm.errors.broadcast_channel" />
-                        </div>
-                        <div class="sm:col-span-2">
-                            <PrimaryButton type="submit" :disabled="routingForm.processing">
-                                {{ t('integrations.save') }}
-                            </PrimaryButton>
-                        </div>
-                    </form>
-                </div>
-
                 <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    <button
+                        v-if="routingChannels.length"
+                        type="button"
+                        class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md"
+                        @click="openRoutingModal"
+                    >
+                        <IntegrationProviderIcon provider="whatsapp" />
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-[15px] font-semibold text-slate-900">
+                                {{ t('integrations.whatsappRoutingTitle') }}
+                            </span>
+                            <span class="mt-1 block truncate text-xs font-medium text-emerald-700">
+                                {{ routingSummary }}
+                            </span>
+                        </span>
+                    </button>
                     <button
                         v-for="item in integrationItems"
                         :key="item.provider"
@@ -700,6 +693,73 @@ function wappiCanSave() {
                 </div>
             </div>
         </div>
+
+        <Modal
+            :show="routingModalOpen"
+            max-width="lg"
+            @close="closeRoutingModal"
+        >
+            <div class="p-6">
+                <div class="flex items-start gap-3">
+                    <IntegrationProviderIcon provider="whatsapp" />
+                    <div class="min-w-0 flex-1">
+                        <h2 class="text-lg font-semibold text-slate-900">
+                            {{ t('integrations.whatsappRoutingTitle') }}
+                        </h2>
+                        <p class="mt-1 text-sm text-slate-500">
+                            {{ t('integrations.whatsappRoutingHint') }}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                        @click="closeRoutingModal"
+                    >
+                        {{ t('common.close') }}
+                    </button>
+                </div>
+
+                <form class="mt-5 grid gap-4 sm:grid-cols-2" @submit.prevent="saveWhatsappRouting">
+                    <div>
+                        <InputLabel :value="t('integrations.whatsappChatChannel')" />
+                        <select
+                            v-model="routingForm.chat_channel"
+                            class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                        >
+                            <option
+                                v-for="channel in routingChannels"
+                                :key="'chat-' + channel.value"
+                                :value="channel.value"
+                            >
+                                {{ channel.label }}
+                            </option>
+                        </select>
+                        <InputError class="mt-2" :message="routingForm.errors.chat_channel" />
+                    </div>
+                    <div>
+                        <InputLabel :value="t('integrations.whatsappBroadcastChannel')" />
+                        <select
+                            v-model="routingForm.broadcast_channel"
+                            class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                        >
+                            <option
+                                v-for="channel in routingChannels"
+                                :key="'broadcast-' + channel.value"
+                                :value="channel.value"
+                            >
+                                {{ channel.label }}
+                            </option>
+                        </select>
+                        <InputError class="mt-2" :message="routingForm.errors.broadcast_channel" />
+                    </div>
+                    <div class="sm:col-span-2">
+                        <PrimaryButton type="submit" :disabled="routingForm.processing">
+                            {{ t('integrations.save') }}
+                        </PrimaryButton>
+                    </div>
+                </form>
+            </div>
+        </Modal>
 
         <Modal
             :show="selectedItem !== null"

@@ -7,6 +7,7 @@ use App\Models\CompanyIntegration;
 use App\Models\MessengerConversation;
 use App\Models\MessengerMessage;
 use App\Services\Messenger\ChatDistributionService;
+use App\Services\Messenger\WhatsAppVoiceConverter;
 use App\Services\Meta\MetaAttachmentService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +18,7 @@ class WappiErfoxMessengerService
         private WappiErfoxApiClient $api,
         private ChatDistributionService $chatDistribution,
         private MetaAttachmentService $metaAttachments,
+        private WhatsAppVoiceConverter $voices,
     ) {}
 
     public function integrationForCompany(int $companyId): ?CompanyIntegration
@@ -272,16 +274,28 @@ class WappiErfoxMessengerService
         string $originalName,
         ?string $mimeType = null,
     ): MessengerMessage {
-        return $this->sendFile(
-            $integration,
-            $conversation,
+        [$preparedPath, $preparedName, $preparedMime, $cleanup] = $this->voices->prepare(
             $filePath,
             $originalName,
             $mimeType,
-            null,
-            true,
-            'audio',
         );
+
+        try {
+            return $this->sendFile(
+                $integration,
+                $conversation,
+                $preparedPath,
+                $preparedName,
+                $preparedMime,
+                null,
+                true,
+                'audio',
+            );
+        } finally {
+            if ($cleanup && is_file($preparedPath)) {
+                @unlink($preparedPath);
+            }
+        }
     }
 
     public function fetchAndStoreMessageMedia(
@@ -663,7 +677,7 @@ class WappiErfoxMessengerService
             $fields['recipient'] = $recipient;
         }
 
-        $response = $this->api->postFile($integration, '/api/v1/messages', $fields, $filePath, $originalName);
+        $response = $this->api->postFile($integration, '/api/v1/messages', $fields, $filePath, $originalName, $mimeType);
         if ($response->failed()) {
             throw new \RuntimeException($this->api->errorMessage($response, __('Не удалось отправить файл через Wappi Erfox.')));
         }

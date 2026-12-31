@@ -7,7 +7,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t, locale } = useI18n();
@@ -22,6 +22,8 @@ const props = defineProps({
 });
 
 const showCreateModal = ref(false);
+const riskConfirmOpen = ref(false);
+const riskDialog = ref(null);
 const preview = ref({ total: 0, sendable: 0, skipped: 0 });
 const previewLoading = ref(false);
 const previewError = ref('');
@@ -31,6 +33,14 @@ const connectedChannels = computed(() =>
 );
 
 const dateLocaleTag = computed(() => (locale.value === 'en' ? 'en-US' : 'ru-RU'));
+
+const unofficialChannels = ['wappi', 'wappi_erfox'];
+
+const stats = computed(() => ({
+    total: props.campaigns.length,
+    active: props.campaigns.filter((campaign) => ['queued', 'running', 'scheduled'].includes(campaign.status)).length,
+    sent: props.campaigns.reduce((sum, campaign) => sum + (Number(campaign.sent_count) || 0), 0),
+}));
 
 const form = useForm({
     name: '',
@@ -44,6 +54,8 @@ const form = useForm({
     scheduled_at: '',
     schedule_mode: 'now',
 });
+
+const isUnofficialWhatsapp = computed(() => unofficialChannels.includes(form.channel));
 
 const selectedPipeline = computed(() =>
     props.pipelines.find((pipeline) => pipeline.id === Number(form.pipeline_id)) ?? null,
@@ -79,9 +91,24 @@ function openCreateModal() {
     form.scheduled_at = '';
     preview.value = { total: 0, sendable: 0, skipped: 0 };
     previewError.value = '';
+    riskConfirmOpen.value = false;
     showCreateModal.value = true;
     refreshPreview();
 }
+
+watch(riskConfirmOpen, async (open) => {
+    await nextTick();
+    const dialog = riskDialog.value;
+    if (!dialog) {
+        return;
+    }
+
+    if (open && !dialog.open) {
+        dialog.showModal();
+    } else if (!open && dialog.open) {
+        dialog.close();
+    }
+});
 
 watch(
     () => form.pipeline_id,
@@ -172,7 +199,30 @@ function removeFieldFilter(index) {
     form.field_filters.splice(index, 1);
 }
 
+function closeCreateModal() {
+    if (riskConfirmOpen.value) {
+        riskConfirmOpen.value = false;
+        return;
+    }
+
+    showCreateModal.value = false;
+}
+
 function submitCreate() {
+    if (isUnofficialWhatsapp.value) {
+        riskConfirmOpen.value = true;
+        return;
+    }
+
+    postCampaign(false);
+}
+
+function confirmUnofficialSend() {
+    riskConfirmOpen.value = false;
+    postCampaign(true);
+}
+
+function postCampaign(acknowledged) {
     form
         .transform((data) => {
             const payload = {
@@ -182,6 +232,7 @@ function submitCreate() {
                 body: data.body,
                 delay_seconds: Number(data.delay_seconds) || 5,
                 scheduled_at: data.schedule_mode === 'now' ? null : data.scheduled_at || null,
+                unofficial_whatsapp_acknowledged: acknowledged,
             };
 
             if (data.audience_type === 'funnel') {
@@ -232,7 +283,7 @@ function progressPercent(campaign) {
     <Head :title="pageTitle || t('broadcasts.title')" />
 
     <AuthenticatedLayout>
-        <div class="px-4 py-5 sm:px-6 lg:px-8">
+        <div class="px-4 py-6 sm:px-6 lg:px-8">
             <div class="mx-auto max-w-5xl">
                 <div
                     v-if="$page.props.flash?.success"
@@ -241,93 +292,139 @@ function progressPercent(campaign) {
                     {{ $page.props.flash.success }}
                 </div>
 
-                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ t('broadcasts.title') }}</h1>
+                <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <h1 class="text-[26px] font-bold tracking-tight text-slate-900">{{ t('broadcasts.title') }}</h1>
+                        <p class="mt-1 max-w-xl text-sm text-slate-500">{{ t('broadcasts.subtitleFull') }}</p>
+                    </div>
                     <button
                         type="button"
-                        class="inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bff] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2457d6]"
+                        class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                        @click="openCreateModal"
+                    >
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" d="M12 5v14M5 12h14" />
+                        </svg>
+                        {{ t('broadcasts.new') }}
+                    </button>
+                </div>
+
+                <div
+                    v-if="campaigns.length"
+                    class="mt-6 grid gap-3 sm:grid-cols-3"
+                >
+                    <div class="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
+                        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">{{ t('broadcasts.title') }}</p>
+                        <p class="mt-1 text-2xl font-semibold text-slate-900">{{ stats.total }}</p>
+                    </div>
+                    <div class="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
+                        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">{{ t('broadcasts.active') }}</p>
+                        <p class="mt-1 text-2xl font-semibold text-slate-900">{{ stats.active }}</p>
+                    </div>
+                    <div class="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm">
+                        <p class="text-xs font-medium uppercase tracking-wide text-slate-400">{{ t('broadcasts.sentTotal') }}</p>
+                        <p class="mt-1 text-2xl font-semibold text-slate-900">{{ stats.sent }}</p>
+                    </div>
+                </div>
+
+                <div
+                    v-if="campaigns.length === 0"
+                    class="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center shadow-sm"
+                >
+                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h7" />
+                        </svg>
+                    </div>
+                    <p class="mt-4 text-base font-semibold text-slate-900">{{ t('broadcasts.empty') }}</p>
+                    <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">{{ t('broadcasts.emptyFull') }}</p>
+                    <button
+                        type="button"
+                        class="mt-5 inline-flex items-center rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
                         @click="openCreateModal"
                     >
                         {{ t('broadcasts.new') }}
                     </button>
                 </div>
 
-                <div class="mt-5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5">
-                    <div
-                        v-if="campaigns.length === 0"
-                        class="px-6 py-16 text-center text-sm text-slate-400"
+                <ul v-else class="mt-5 space-y-3">
+                    <li
+                        v-for="campaign in campaigns"
+                        :key="campaign.id"
                     >
-                        {{ t('broadcasts.empty') }}
-                    </div>
-
-                    <ul v-else class="divide-y divide-slate-100">
-                        <li
-                            v-for="campaign in campaigns"
-                            :key="campaign.id"
-                            class="px-4 py-4 transition hover:bg-slate-50 sm:px-5"
+                        <Link
+                            :href="route('broadcasts.show', campaign.id)"
+                            class="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md sm:p-5"
                         >
-                            <Link
-                                :href="route('broadcasts.show', campaign.id)"
-                                class="block"
-                            >
-                                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                    <div class="min-w-0">
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <p class="truncate text-sm font-semibold text-slate-900">
-                                                {{ campaign.name || t('broadcasts.defaultName', { id: campaign.id }) }}
-                                            </p>
-                                            <span
-                                                class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium"
-                                                :class="statusClass[campaign.status] || 'bg-slate-100 text-slate-600'"
-                                            >
-                                                {{ statusLabel(campaign.status) || campaign.status }}
-                                            </span>
-                                        </div>
-                                        <p class="mt-1 text-xs text-slate-500">
-                                            {{ campaign.channel_label }} · {{ campaign.audience_label }}
-                                            <template v-if="campaign.pipeline">
-                                                · {{ campaign.pipeline.name }}
-                                                <template v-if="campaign.stage"> / {{ campaign.stage.name }}</template>
-                                            </template>
-                                            <template v-if="campaign.field_filters?.length">
-                                                ·
-                                                <span
-                                                    v-for="(filter, idx) in campaign.field_filters"
-                                                    :key="idx"
-                                                >
-                                                    {{ filter.key }}={{ filter.value }}<span v-if="idx < campaign.field_filters.length - 1">, </span>
-                                                </span>
-                                            </template>
+                            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <p class="truncate text-[15px] font-semibold text-slate-900">
+                                            {{ campaign.name || t('broadcasts.defaultName', { id: campaign.id }) }}
                                         </p>
-                                        <p class="mt-2 line-clamp-2 text-sm text-slate-600">
-                                            {{ campaign.body }}
-                                        </p>
+                                        <span
+                                            class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                                            :class="statusClass[campaign.status] || 'bg-slate-100 text-slate-600'"
+                                        >
+                                            {{ statusLabel(campaign.status) || campaign.status }}
+                                        </span>
                                     </div>
-                                    <div class="shrink-0 text-left sm:text-right">
-                                        <p class="text-sm font-semibold text-slate-900">
-                                            {{ campaign.sent_count }}/{{ campaign.total_recipients }}
-                                        </p>
-                                        <p class="mt-1 text-xs text-slate-400">
-                                            {{ formatDate(campaign.scheduled_at || campaign.created_at) }}
-                                        </p>
-                                    </div>
+                                    <p class="mt-1.5 text-xs text-slate-500">
+                                        <span class="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">{{ campaign.channel_label }}</span>
+                                        <span class="mx-1.5">·</span>
+                                        {{ campaign.audience_label }}
+                                        <template v-if="campaign.pipeline">
+                                            · {{ campaign.pipeline.name }}
+                                            <template v-if="campaign.stage"> / {{ campaign.stage.name }}</template>
+                                        </template>
+                                    </p>
+                                    <p class="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">
+                                        {{ campaign.body }}
+                                    </p>
                                 </div>
-                                <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                                <div class="shrink-0 sm:text-right">
+                                    <p class="text-sm font-semibold text-slate-900">
+                                        {{ campaign.sent_count }}<span class="font-normal text-slate-400">/{{ campaign.total_recipients }}</span>
+                                    </p>
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        {{ formatDate(campaign.scheduled_at || campaign.created_at) }}
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="mt-4">
+                                <div class="h-1.5 overflow-hidden rounded-full bg-slate-100">
                                     <div
-                                        class="h-full rounded-full bg-[#2f6bff] transition-all"
+                                        class="h-full rounded-full bg-slate-900 transition-all"
                                         :style="{ width: `${progressPercent(campaign)}%` }"
                                     />
                                 </div>
-                            </Link>
-                        </li>
-                    </ul>
-                </div>
+                                <div class="mt-2 flex gap-3 text-[11px] text-slate-400">
+                                    <span>{{ t('broadcasts.sentCol') }} {{ campaign.sent_count }}</span>
+                                    <span>{{ t('broadcasts.errors') }} {{ campaign.failed_count }}</span>
+                                    <span>{{ t('broadcasts.skippedCol') }} {{ campaign.skipped_count }}</span>
+                                </div>
+                            </div>
+                        </Link>
+                    </li>
+                </ul>
             </div>
         </div>
 
-        <Modal :show="showCreateModal" max-width="2xl" @close="showCreateModal = false">
-            <div class="p-6">
-                <h3 class="text-lg font-semibold text-slate-900">{{ t('broadcasts.new') }}</h3>
+        <Modal :show="showCreateModal" max-width="2xl" @close="closeCreateModal">
+            <div class="relative p-6">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-semibold text-slate-900">{{ t('broadcasts.new') }}</h3>
+                        <p class="mt-1 text-sm text-slate-500">{{ t('broadcasts.newHint') }}</p>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
+                        @click="closeCreateModal"
+                    >
+                        {{ t('common.close') }}
+                    </button>
+                </div>
 
                 <form class="mt-5 space-y-4" @submit.prevent="submitCreate">
                     <div>
@@ -346,7 +443,7 @@ function progressPercent(campaign) {
                         <InputLabel :value="t('broadcasts.channel')" />
                         <select
                             v-model="form.channel"
-                            class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                            class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                         >
                             <option
                                 v-for="channel in channels"
@@ -358,6 +455,12 @@ function progressPercent(campaign) {
                             </option>
                         </select>
                         <InputError class="mt-1" :message="form.errors.channel" />
+                        <div
+                            v-if="isUnofficialWhatsapp"
+                            class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm leading-relaxed text-amber-900"
+                        >
+                            {{ t('broadcasts.riskBanner') }}
+                        </div>
                     </div>
 
                     <div>
@@ -386,7 +489,7 @@ function progressPercent(campaign) {
                             <InputLabel :value="t('broadcasts.pipeline')" />
                             <select
                                 v-model="form.pipeline_id"
-                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                             >
                                 <option v-for="pipeline in pipelines" :key="pipeline.id" :value="pipeline.id">
                                     {{ pipeline.name }}
@@ -398,7 +501,7 @@ function progressPercent(campaign) {
                             <InputLabel :value="t('broadcasts.stage')" />
                             <select
                                 v-model="form.stage_id"
-                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                             >
                                 <option v-for="stage in stages" :key="stage.id" :value="stage.id">
                                     {{ stage.name }}
@@ -424,7 +527,7 @@ function progressPercent(campaign) {
                                 <InputLabel :value="t('broadcasts.field')" />
                                 <select
                                     v-model="row.key"
-                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                    class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                                 >
                                     <option
                                         v-for="field in clientFields"
@@ -440,7 +543,7 @@ function progressPercent(campaign) {
                                 <select
                                     v-if="(clientFields.find((f) => f.key === row.key)?.options || []).length"
                                     v-model="row.value"
-                                    class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                                    class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                                 >
                                     <option value="">{{ t('common.select') }}</option>
                                     <option
@@ -485,7 +588,7 @@ function progressPercent(campaign) {
                             id="broadcast-body"
                             v-model="form.body"
                             rows="4"
-                            class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                            class="mt-1 block w-full rounded-xl border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
                             :placeholder="t('broadcasts.bodyPh')"
                         />
                         <InputError class="mt-1" :message="form.errors.body" />
@@ -502,6 +605,7 @@ function progressPercent(campaign) {
                                 max="120"
                                 class="mt-1 block w-full"
                             />
+                            <p class="mt-1 text-xs text-slate-400">{{ t('broadcasts.delayHint') }}</p>
                             <InputError class="mt-1" :message="form.errors.delay_seconds" />
                         </div>
                         <div>
@@ -526,7 +630,7 @@ function progressPercent(campaign) {
                         </div>
                     </div>
 
-                    <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                         <template v-if="previewLoading">
                             {{ t('broadcasts.counting') }}
                         </template>
@@ -543,7 +647,7 @@ function progressPercent(campaign) {
                     </div>
 
                     <div class="flex justify-end gap-2 pt-2">
-                        <SecondaryButton type="button" @click="showCreateModal = false">
+                        <SecondaryButton type="button" @click="closeCreateModal">
                             {{ t('common.cancel') }}
                         </SecondaryButton>
                         <PrimaryButton :disabled="form.processing || preview.sendable < 1">
@@ -551,7 +655,38 @@ function progressPercent(campaign) {
                         </PrimaryButton>
                     </div>
                 </form>
+
             </div>
         </Modal>
+
+        <dialog
+            ref="riskDialog"
+            class="w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-white p-0 shadow-2xl backdrop:bg-slate-900/50"
+            @cancel.prevent="riskConfirmOpen = false"
+            @keydown.escape.stop="riskConfirmOpen = false"
+        >
+            <div class="p-6">
+                <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+                    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 4.8l-7.4 12.8A2 2 0 004.6 21h14.8a2 2 0 001.7-3.4L13.7 4.8a2 2 0 00-3.4 0z" />
+                    </svg>
+                </div>
+                <h4 class="mt-4 text-lg font-semibold text-slate-900">{{ t('broadcasts.riskTitle') }}</h4>
+                <p class="mt-2 text-sm leading-relaxed text-slate-600">{{ t('broadcasts.riskBody') }}</p>
+                <div class="mt-5 flex justify-end gap-2">
+                    <SecondaryButton type="button" @click="riskConfirmOpen = false">
+                        {{ t('common.cancel') }}
+                    </SecondaryButton>
+                    <button
+                        type="button"
+                        class="inline-flex items-center rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                        :disabled="form.processing"
+                        @click="confirmUnofficialSend"
+                    >
+                        {{ t('broadcasts.riskAgree') }}
+                    </button>
+                </div>
+            </div>
+        </dialog>
     </AuthenticatedLayout>
 </template>

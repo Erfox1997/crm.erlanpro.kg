@@ -253,6 +253,13 @@ const navGroups = computed(() => {
                     icon: 'cart',
                 },
                 {
+                    page: 'company-profile',
+                    label: t('nav.companyProfile'),
+                    href: route('company-profile.index'),
+                    active: !!route().current('company-profile.*'),
+                    icon: 'building',
+                },
+                {
                     page: 'integrations',
                     label: t('nav.integrations'),
                     href: route('integrations.index'),

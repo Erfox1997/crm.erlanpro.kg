@@ -33,6 +33,7 @@ use App\Services\Wappi\WappiMessengerService;
 use App\Services\WappiErfox\WappiErfoxMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
 use App\Services\Whatsapp\WhatsappRoutingService;
+use App\Support\CompanyKnowledge;
 use Carbon\Carbon;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -601,8 +602,14 @@ class MessengerController extends Controller
             ], 422);
         }
 
+        $company = Company::query()->find($companyId);
+
         try {
-            $improved = $this->chatGpt->improveMessage($integration, $validated['body']);
+            $improved = $this->chatGpt->improveMessage(
+                $integration,
+                $validated['body'],
+                $company ? CompanyKnowledge::prompt($company) : null,
+            );
         } catch (\Throwable $e) {
             return response()->json([
                 'message' => $e->getMessage(),
@@ -612,6 +619,84 @@ class MessengerController extends Controller
         return response()->json([
             'body' => $improved,
         ]);
+    }
+
+    public function suggestReply(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $companyId = (int) $user->company_id;
+        abort_unless((int) $conversation->company_id === $companyId, 403);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
+
+        $validated = $request->validate([
+            'draft' => 'nullable|string|max:5000',
+        ]);
+
+        $integration = $this->chatGpt->integrationForCompany($companyId);
+        if (! $integration) {
+            return response()->json([
+                'message' => __('Подключите ChatGPT в разделе «Интеграции».'),
+            ], 422);
+        }
+
+        $company = Company::query()->find($companyId);
+        $conversation->loadMissing('client');
+        $clientName = trim((string) ($conversation->client?->name ?: $conversation->participant_name));
+
+        try {
+            $reply = $this->chatGpt->suggestReply(
+                $integration,
+                $this->conversationTranscript($conversation),
+                $company ? CompanyKnowledge::prompt($company) : null,
+                $clientName !== '' ? $clientName : null,
+                $validated['draft'] ?? null,
+            );
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'body' => $reply,
+        ]);
+    }
+
+    protected function conversationTranscript(MessengerConversation $conversation): string
+    {
+        $messages = $conversation->messages()
+            ->orderByDesc('id')
+            ->limit(40)
+            ->get()
+            ->reverse()
+            ->values();
+
+        $lines = [];
+        foreach ($messages as $message) {
+            if ($conversation->skipsRestoredMessage($message->sent_at ?? $message->created_at)) {
+                continue;
+            }
+
+            $text = trim($message->previewLabel());
+            if ($text === '') {
+                continue;
+            }
+
+            if (mb_strlen($text) > 500) {
+                $text = mb_substr($text, 0, 500).'…';
+            }
+
+            $speaker = $message->direction === 'outbound' ? 'Менеджер' : 'Клиент';
+            $lines[] = $speaker.': '.$text;
+        }
+
+        $transcript = implode("\n", $lines);
+        if (mb_strlen($transcript) > 8000) {
+            $transcript = mb_substr($transcript, -8000);
+        }
+
+        return $transcript;
     }
 
     public function attachment(Request $request, MessengerMessage $message, int $index): BinaryFileResponse|StreamedResponse

@@ -25,6 +25,7 @@ class CrmPageCatalog
             'managers-report' => 'Отчёт по менеджерам',
             'proposals' => 'Коммерческое предложение',
             'expenses' => 'Расходы',
+            'company-profile' => 'О компании',
             'integrations' => 'Интеграции',
             'tariffs' => 'Тарифы',
             'positions' => 'Должности',
@@ -121,6 +122,10 @@ class CrmPageCatalog
 
         if (str_starts_with($routeName, 'expenses.')) {
             return 'expenses';
+        }
+
+        if (str_starts_with($routeName, 'company-profile.')) {
+            return 'company-profile';
         }
 
         if (str_starts_with($routeName, 'integrations.')) {

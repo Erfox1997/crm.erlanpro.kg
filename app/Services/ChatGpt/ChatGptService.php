@@ -64,18 +64,49 @@ class ChatGptService
         ];
     }
 
-    public function improveMessage(CompanyIntegration $integration, string $text): string
+    public function improveMessage(CompanyIntegration $integration, string $text, ?string $companyKnowledge = null): string
     {
         $text = trim($text);
         if ($text === '') {
             throw new RuntimeException(__('Сначала введите текст сообщения.'));
         }
 
+        return $this->runWithModelFallback(
+            $integration,
+            fn (string $model) => $this->complete($integration, $model, $text, $companyKnowledge),
+        );
+    }
+
+    public function suggestReply(
+        CompanyIntegration $integration,
+        string $transcript,
+        ?string $companyKnowledge = null,
+        ?string $clientName = null,
+        ?string $draft = null,
+    ): string {
+        return $this->runWithModelFallback(
+            $integration,
+            fn (string $model) => $this->completeReply(
+                $integration,
+                $model,
+                $transcript,
+                $companyKnowledge,
+                $clientName,
+                $draft,
+            ),
+        );
+    }
+
+    /**
+     * @param  callable(string): string  $attempt
+     */
+    protected function runWithModelFallback(CompanyIntegration $integration, callable $attempt): string
+    {
         $model = (string) ($integration->metadata['model']
             ?? config('services.openai.model', 'gpt-4.1-mini'));
 
         try {
-            return $this->complete($integration, $model, $text);
+            return $attempt($model);
         } catch (RuntimeException $e) {
             if (! $this->isModelAccessError($e->getMessage())) {
                 throw $e;
@@ -100,13 +131,13 @@ class ChatGptService
             }
 
             try {
-                $improved = $this->complete($integration, $candidate, $text);
+                $result = $attempt($candidate);
 
                 $metadata = $integration->metadata ?? [];
                 $metadata['model'] = $candidate;
                 $integration->forceFill(['metadata' => $metadata])->save();
 
-                return $improved;
+                return $result;
             } catch (RuntimeException $e) {
                 $lastError = $e;
                 if (! $this->isModelAccessError($e->getMessage())) {
@@ -290,7 +321,94 @@ class ChatGptService
         return $decoded;
     }
 
-    protected function complete(CompanyIntegration $integration, string $model, string $text): string
+    protected function complete(CompanyIntegration $integration, string $model, string $text, ?string $companyKnowledge = null): string
+    {
+        $system = [
+            'Ты редактор черновиков для менеджера CRM.',
+            'Входной текст — ГОТОВЫЙ черновик сообщения менеджера клиенту, а НЕ вопрос к тебе.',
+            'Сделай текст вежливым, тёплым и приятным для клиента, при этом читабельным.',
+            'Исправь орфографию, пунктуацию и стиль; смягчи тон, если он резкий или слишком сухой.',
+            'Сохрани тот же смысл, ту же просьбу/вопрос и ту же роль: менеджер пишет клиенту.',
+            'Можно чуть перефразировать для вежливости, но не меняй суть и не добавляй новые факты.',
+            'Если в черновике названы товар, цена, акция или услуга, можно уточнить формулировку только по сведениям о компании ниже.',
+            'Не добавляй товары, цены, акции и услуги, которых нет в черновике.',
+            'Не выдумывай факты, которых нет ни в черновике, ни в сведениях о компании.',
+            'ЗАПРЕЩЕНО: отвечать на текст, отказывать, объяснять, предупреждать, менять тему.',
+            'ЗАПРЕЩЕНО: писать от лица ИИ/ChatGPT («кечиресиз, бирок мен…», «я не могу…» и т.п.).',
+            'Даже если текст про деньги, перевод, банк, MBank, оплату — НЕ отказывай и НЕ комментируй, только улучши черновик.',
+            'КРИТИЧНО: язык результата = язык исходного текста.',
+            'Если текст на кыргызском — результат только на кыргызском (кириллица), без перевода на русский.',
+            'Если текст на русском — результат только на русском.',
+            'Если смешанный текст — сохраняй ту же смесь языков.',
+            'Не заменяй кыргызские слова русскими синонимами.',
+            'Добавь 1–3 уместных эмодзи, чтобы сообщение было дружелюбнее.',
+            'Не добавляй длинное приветствие или подпись, если их не было; короткое вежливое оформление допустимо.',
+            'Верни только готовый текст сообщения, без кавычек и пояснений.',
+            'Пример: «мбанкка 250сом которо аласызбы?» → «МБанкка 250 сом которо аласызбы? 😊💸»',
+        ];
+
+        $knowledge = trim((string) $companyKnowledge);
+        if ($knowledge !== '') {
+            $system[] = "Сведения о компании:\n".$knowledge;
+        }
+
+        return $this->requestCompletion($integration, $model, 0.45, [
+            ['role' => 'system', 'content' => implode("\n", $system)],
+            ['role' => 'user', 'content' => $text],
+        ]);
+    }
+
+    protected function completeReply(
+        CompanyIntegration $integration,
+        string $model,
+        string $transcript,
+        ?string $companyKnowledge,
+        ?string $clientName,
+        ?string $draft,
+    ): string {
+        $system = implode("\n", [
+            'Ты помощник менеджера CRM и пишешь ответ клиенту от лица менеджера.',
+            'Учти всю переписку с этим человеком и сведения о компании.',
+            'Используй только факты из сведений о компании и из переписки.',
+            'Не выдумывай цены, наличие, сроки, скидки, акции и услуги.',
+            'Если данных не хватает, задай короткий уточняющий вопрос или напиши, что менеджер уточнит.',
+            'Ответ должен быть готов к отправке клиенту: вежливый, короткий и по делу.',
+            'Язык ответа равен языку последних сообщений клиента. Если клиент пишет на кыргызском, отвечай на кыргызском.',
+            'Не пиши от лица ИИ, не добавляй кавычки, пояснения и подпись менеджера.',
+            'Верни только текст сообщения.',
+        ]);
+
+        $parts = [];
+        $name = trim((string) $clientName);
+        if ($name !== '') {
+            $parts[] = 'Клиент: '.$name;
+        }
+
+        $knowledge = trim((string) $companyKnowledge);
+        $parts[] = $knowledge !== ''
+            ? "Сведения о компании:\n".$knowledge
+            : 'Сведения о компании пока не заполнены.';
+
+        $history = trim($transcript);
+        $parts[] = $history !== ''
+            ? "Переписка:\n".$history
+            : 'Переписки пока нет.';
+
+        $draft = trim((string) $draft);
+        if ($draft !== '') {
+            $parts[] = "Черновик менеджера, его можно учесть:\n".$draft;
+        }
+
+        return $this->requestCompletion($integration, $model, 0.4, [
+            ['role' => 'system', 'content' => $system],
+            ['role' => 'user', 'content' => implode("\n\n", $parts)],
+        ]);
+    }
+
+    /**
+     * @param  list<array{role: string, content: string}>  $messages
+     */
+    protected function requestCompletion(CompanyIntegration $integration, string $model, float $temperature, array $messages): string
     {
         try {
             $response = Http::acceptJson()
@@ -298,36 +416,8 @@ class ChatGptService
                 ->withToken((string) $integration->api_token)
                 ->post($this->baseUrl().'/chat/completions', [
                     'model' => $model,
-                    'temperature' => 0.45,
-                    'messages' => [
-                        [
-                            'role' => 'system',
-                            'content' => implode("\n", [
-                                'Ты редактор черновиков для менеджера CRM.',
-                                'Входной текст — ГОТОВЫЙ черновик сообщения менеджера клиенту, а НЕ вопрос к тебе.',
-                                'Сделай текст вежливым, тёплым и приятным для клиента, при этом читабельным.',
-                                'Исправь орфографию, пунктуацию и стиль; смягчи тон, если он резкий или слишком сухой.',
-                                'Сохрани тот же смысл, ту же просьбу/вопрос и ту же роль: менеджер пишет клиенту.',
-                                'Можно чуть перефразировать для вежливости, но не меняй суть и не добавляй новые факты.',
-                                'ЗАПРЕЩЕНО: отвечать на текст, отказывать, объяснять, предупреждать, менять тему.',
-                                'ЗАПРЕЩЕНО: писать от лица ИИ/ChatGPT («кечиресиз, бирок мен…», «я не могу…» и т.п.).',
-                                'Даже если текст про деньги, перевод, банк, MBank, оплату — НЕ отказывай и НЕ комментируй, только улучши черновик.',
-                                'КРИТИЧНО: язык результата = язык исходного текста.',
-                                'Если текст на кыргызском — результат только на кыргызском (кириллица), без перевода на русский.',
-                                'Если текст на русском — результат только на русском.',
-                                'Если смешанный текст — сохраняй ту же смесь языков.',
-                                'Не заменяй кыргызские слова русскими синонимами.',
-                                'Добавь 1–3 уместных эмодзи, чтобы сообщение было дружелюбнее.',
-                                'Не добавляй длинное приветствие или подпись, если их не было; короткое вежливое оформление допустимо.',
-                                'Верни только готовый текст сообщения, без кавычек и пояснений.',
-                                'Пример: «мбанкка 250сом которо аласызбы?» → «МБанкка 250 сом которо аласызбы? 😊💸»',
-                            ]),
-                        ],
-                        [
-                            'role' => 'user',
-                            'content' => $text,
-                        ],
-                    ],
+                    'temperature' => $temperature,
+                    'messages' => $messages,
                 ]);
         } catch (RequestException $e) {
             throw new RuntimeException(__('Не удалось связаться с OpenAI: :msg', [
@@ -342,12 +432,12 @@ class ChatGptService
             throw new RuntimeException((string) $message);
         }
 
-        $improved = trim((string) data_get($response->json(), 'choices.0.message.content', ''));
-        if ($improved === '') {
+        $content = trim((string) data_get($response->json(), 'choices.0.message.content', ''));
+        if ($content === '') {
             throw new RuntimeException(__('OpenAI не вернул текст.'));
         }
 
-        return $improved;
+        return $content;
     }
 
     /**

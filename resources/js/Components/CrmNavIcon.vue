@@ -77,6 +77,12 @@ defineProps({
             d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
         />
         <path
+            v-else-if="name === 'building'"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M3.75 21h16.5M4.5 3h15v18h-15V3zm3 3.75h.008v.008H7.5V6.75zm3.75 0h.008v.008h-.008V6.75zm3.75 0h.008v.008H15V6.75zM7.5 10.5h.008v.008H7.5V10.5zm3.75 0h.008v.008h-.008V10.5zm3.75 0h.008v.008H15V10.5zM7.5 14.25h.008v.008H7.5v-.008zm3.75 0h.008v.008h-.008v-.008zm3.75 0h.008v.008H15v-.008zM9.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21"
+        />
+        <path
             v-else-if="name === 'link'"
             stroke-linecap="round"
             stroke-linejoin="round"

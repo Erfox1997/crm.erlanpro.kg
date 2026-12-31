@@ -261,6 +261,7 @@ const showSaveQuickReplyModal = ref(false);
 const showTaskModal = ref(false);
 const saveQuickReplyPreview = ref('');
 const aiImproving = ref(false);
+const aiSuggesting = ref(false);
 const aiError = ref('');
 
 const saveQuickReplyForm = useForm({
@@ -2807,8 +2808,42 @@ async function sendMessage() {
     }
 }
 
+async function suggestReply() {
+    if (!props.chatGptConnected || aiSuggesting.value || aiImproving.value || isRecording.value) {
+        return;
+    }
+
+    const conversationId = selectedConversation.value?.id;
+    if (!conversationId) {
+        return;
+    }
+
+    aiSuggesting.value = true;
+    aiError.value = '';
+
+    try {
+        const { data } = await window.axios.post(route('messenger.ai-reply', conversationId), {
+            draft: sendForm.body.trim() || null,
+        });
+        if (data?.body) {
+            sendForm.body = data.body;
+            nextTick(() => {
+                resizeMessageInput();
+                messageInput.value?.focus();
+            });
+        }
+    } catch (error) {
+        setAiError(
+            error?.response?.data?.message
+            || t('messenger.err.aiReply'),
+        );
+    } finally {
+        aiSuggesting.value = false;
+    }
+}
+
 async function improveWithAi() {
-    if (!props.chatGptConnected || aiImproving.value || isRecording.value) {
+    if (!props.chatGptConnected || aiImproving.value || aiSuggesting.value || isRecording.value) {
         return;
     }
 
@@ -4870,6 +4905,30 @@ function scrollToBottom(smooth = false) {
                                 @click="stopRecording"
                             >
                                 {{ t('messenger.send') }}
+                            </button>
+                        </div>
+
+                        <div
+                            v-if="chatGptConnected"
+                            class="mb-2 flex justify-end"
+                        >
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#0f766e] shadow-sm ring-1 ring-[#99f6e4] transition hover:bg-[#f0fdfa] disabled:opacity-50"
+                                :disabled="aiSuggesting || aiImproving || isRecording"
+                                @click="suggestReply"
+                            >
+                                <svg
+                                    v-if="aiSuggesting"
+                                    class="h-3.5 w-3.5 animate-spin"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    aria-hidden="true"
+                                >
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                                </svg>
+                                {{ aiSuggesting ? t('messenger.replyAiLoading') : t('messenger.replyAi') }}
                             </button>
                         </div>
 

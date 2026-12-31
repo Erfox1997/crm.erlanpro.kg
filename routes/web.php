@@ -15,6 +15,7 @@ use App\Http\Controllers\ClientSourceReportController;
 use App\Http\Controllers\CommentsController;
 use App\Http\Controllers\CommercialProposalController;
 use App\Http\Controllers\CompanyExpenseController;
+use App\Http\Controllers\CompanyProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DealController;
 use App\Http\Controllers\DevicePushTokenController;
@@ -209,6 +210,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/messenger/sync', [MessengerController::class, 'sync'])->name('messenger.sync');
     Route::delete('/messenger/conversations', [MessengerController::class, 'clearAll'])->name('messenger.clear');
     Route::post('/messenger/ai-improve', [MessengerController::class, 'improveWithAi'])->name('messenger.ai-improve');
+    Route::post('/messenger/conversations/{conversation}/ai-reply', [MessengerController::class, 'suggestReply'])->name('messenger.ai-reply');
     Route::post('/device-tokens', [DevicePushTokenController::class, 'store'])->name('device-tokens.store');
     Route::delete('/device-tokens', [DevicePushTokenController::class, 'destroy'])->name('device-tokens.destroy');
     Route::get('/web-push/public-key', [WebPushController::class, 'publicKey'])->name('web-push.public-key');
@@ -327,6 +329,8 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/employees/{employee}/restore', [EmployeeController::class, 'restore'])->name('employees.restore');
     Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
+    Route::get('/company-profile', [CompanyProfileController::class, 'index'])->name('company-profile.index');
+    Route::put('/company-profile', [CompanyProfileController::class, 'update'])->name('company-profile.update');
     Route::get('/chat-distribution', [ChatDistributionController::class, 'index'])->name('chat-distribution.index');
     Route::get('/proposals', [CommercialProposalController::class, 'index'])->name('proposals.index');
     Route::put('/proposals/profile', [CommercialProposalController::class, 'updateProfile'])->name('proposals.profile');
