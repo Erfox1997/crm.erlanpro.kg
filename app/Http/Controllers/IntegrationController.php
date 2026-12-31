@@ -11,6 +11,7 @@ use App\Services\Meta\MetaMessagingSupport;
 use App\Services\Shop\ShopIntegrationService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\WappiErfox\WappiErfoxMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
 use App\Services\Whatsapp\WhatsappEmbeddedSignupService;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +34,7 @@ class IntegrationController extends Controller
                 'integrations' => [],
                 'pageTitle' => 'Интеграции',
                 'wappiWebhookUrl' => route('webhooks.wappi.handle'),
+                'wappiErfoxWebhookUrl' => route('webhooks.wappi-erfox.handle'),
                 'chatGptModels' => array_values(app(ChatGptService::class)->preferredModels()),
                 'loadError' => config('app.debug')
                     ? $e->getMessage()
@@ -55,6 +57,7 @@ class IntegrationController extends Controller
             IntegrationProvider::Facebook,
             IntegrationProvider::Instagram,
             IntegrationProvider::Wappi,
+            IntegrationProvider::WappiErfox,
             IntegrationProvider::Whatsapp,
             IntegrationProvider::Telegram,
             IntegrationProvider::Google,
@@ -69,7 +72,7 @@ class IntegrationController extends Controller
             $isMeta = in_array($provider, [IntegrationProvider::Instagram, IntegrationProvider::Facebook], true);
 
             $hasToken = match ($provider) {
-                IntegrationProvider::Wappi => $record !== null
+                IntegrationProvider::Wappi, IntegrationProvider::WappiErfox => $record !== null
                     && $record->hasUsableApiToken()
                     && filled($metadata['profile_id'] ?? null),
                 IntegrationProvider::Telegram => $record !== null
@@ -160,7 +163,7 @@ class IntegrationController extends Controller
                 }
             }
 
-            if ($provider === IntegrationProvider::Wappi) {
+            if ($provider === IntegrationProvider::Wappi || $provider === IntegrationProvider::WappiErfox) {
                 $item['profile_id'] = $hasToken ? ($metadata['profile_id'] ?? null) : null;
 
                 if ($hasToken) {
@@ -223,6 +226,7 @@ class IntegrationController extends Controller
             'integrations' => $integrations->values()->all(),
             'pageTitle' => 'Интеграции',
             'wappiWebhookUrl' => route('webhooks.wappi.handle'),
+            'wappiErfoxWebhookUrl' => route('webhooks.wappi-erfox.handle'),
             'chatGptModels' => array_values(app(ChatGptService::class)->preferredModels()),
             'loadError' => null,
         ]);
@@ -251,6 +255,11 @@ class IntegrationController extends Controller
             $rules['profile_id'] = 'required|string|max:255';
         }
 
+        if ($integrationProvider === IntegrationProvider::WappiErfox) {
+            $rules['api_token'] = 'nullable|string|max:2000';
+            $rules['profile_id'] = 'required|uuid';
+        }
+
         if ($integrationProvider === IntegrationProvider::Shop) {
             $rules = [
                 'api_token' => 'required|string|max:2000',
@@ -268,7 +277,7 @@ class IntegrationController extends Controller
         $apiToken = (string) ($validated['api_token'] ?? '');
         $attributes = ['api_token' => $apiToken];
 
-        if ($integrationProvider === IntegrationProvider::Wappi) {
+        if ($integrationProvider === IntegrationProvider::Wappi || $integrationProvider === IntegrationProvider::WappiErfox) {
             $existing = CompanyIntegration::query()
                 ->where('company_id', $companyId)
                 ->where('provider', $integrationProvider->value)
@@ -424,6 +433,16 @@ class IntegrationController extends Controller
             }
         }
 
+        if ($integrationProvider === IntegrationProvider::WappiErfox) {
+            try {
+                app(WappiErfoxMessengerService::class)->connectIntegration($integration);
+            } catch (\Throwable $e) {
+                return back()->withErrors([
+                    'api_token' => __('Wappi Erfox: :msg', ['msg' => $e->getMessage()]),
+                ]);
+            }
+        }
+
         if ($integrationProvider === IntegrationProvider::Telegram) {
             try {
                 app(TelegramMessengerService::class)->connectIntegration($integration);
@@ -436,6 +455,7 @@ class IntegrationController extends Controller
 
         $message = match ($integrationProvider) {
             IntegrationProvider::Wappi => __('Интеграция :name сохранена. Webhook настроен автоматически.', ['name' => $integrationProvider->label()]),
+            IntegrationProvider::WappiErfox => __('Интеграция :name сохранена. Webhook настроен автоматически.', ['name' => $integrationProvider->label()]),
             IntegrationProvider::Telegram => __('Интеграция :name сохранена. Webhook настроен автоматически.', ['name' => $integrationProvider->label()]),
             default => __('Токен :name сохранён.', ['name' => $integrationProvider->label()]),
         };

@@ -10,12 +10,15 @@ use App\Services\Facebook\FacebookMessengerService;
 use App\Services\Instagram\InstagramMessengerService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\WappiErfox\WappiErfoxMessengerService;
+use Carbon\Carbon;
 use Illuminate\Support\Str;
 
 class ShopReceiptService
 {
     public function __construct(
         private WappiMessengerService $wappi,
+        private WappiErfoxMessengerService $wappiErfox,
         private FacebookMessengerService $facebook,
         private InstagramMessengerService $instagram,
         private TelegramMessengerService $telegram,
@@ -272,7 +275,7 @@ class ShopReceiptService
             }
 
             try {
-                return \Carbon\Carbon::parse($raw)->timezone($tz)->format('d.m.Y H:i');
+                return Carbon::parse($raw)->timezone($tz)->format('d.m.Y H:i');
             } catch (\Throwable) {
                 // try next candidate
             }
@@ -308,6 +311,7 @@ class ShopReceiptService
 
             if ($w <= $maxWidth) {
                 $current = $candidate;
+
                 continue;
             }
 
@@ -320,6 +324,7 @@ class ShopReceiptService
             $wordW = abs(($boxWord[2] ?? 0) - ($boxWord[0] ?? 0));
             if ($wordW <= $maxWidth) {
                 $current = $word;
+
                 continue;
             }
 
@@ -365,6 +370,7 @@ class ShopReceiptService
             $candidate = $current === '' ? $word : "{$current} {$word}";
             if (mb_strlen($candidate) <= $maxChars) {
                 $current = $candidate;
+
                 continue;
             }
 
@@ -502,7 +508,7 @@ class ShopReceiptService
     }
 
     /**
-     * @return array{0: WappiMessengerService|FacebookMessengerService|InstagramMessengerService|TelegramMessengerService, 1: CompanyIntegration}
+     * @return array{0: WappiMessengerService|WappiErfoxMessengerService|FacebookMessengerService|InstagramMessengerService|TelegramMessengerService, 1: CompanyIntegration}
      */
     protected function channelService(MessengerConversation $conversation): array
     {
@@ -514,6 +520,13 @@ class ShopReceiptService
             abort_unless($integration, 422, __('WhatsApp (Wappi) не подключён.'));
 
             return [$this->wappi, $integration];
+        }
+
+        if ($channel === IntegrationProvider::WappiErfox->value) {
+            $integration = $this->wappiErfox->integrationForCompany($companyId);
+            abort_unless($integration, 422, __('WhatsApp (Wappi Erfox) не подключён.'));
+
+            return [$this->wappiErfox, $integration];
         }
 
         if ($channel === IntegrationProvider::Facebook->value) {

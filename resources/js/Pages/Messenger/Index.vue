@@ -37,6 +37,10 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    wappiErfoxConnected: {
+        type: Boolean,
+        default: false,
+    },
     whatsappConnected: {
         type: Boolean,
         default: false,
@@ -298,6 +302,7 @@ const messengerConnected = computed(() => (
     props.instagramConnected
     || props.facebookConnected
     || props.wappiConnected
+    || props.wappiErfoxConnected
     || props.whatsappConnected
     || props.telegramConnected
 ));
@@ -1294,7 +1299,7 @@ function channelBadgeClass(channel) {
         return 'bg-[#1877f2] text-white';
     }
 
-    if (channel === 'wappi' || channel === 'whatsapp') {
+    if (channel === 'wappi' || channel === 'wappi_erfox' || channel === 'whatsapp') {
         return 'bg-[#25D366] text-white';
     }
 
@@ -1310,7 +1315,7 @@ function avatarClass(channel) {
         return 'bg-[#1877f2]';
     }
 
-    if (channel === 'wappi' || channel === 'whatsapp') {
+    if (channel === 'wappi' || channel === 'wappi_erfox' || channel === 'whatsapp') {
         return 'bg-[#25D366]';
     }
 
@@ -1444,7 +1449,7 @@ const whatsAppCallPhone = computed(() => {
         linkedClient.value?.custom_fields?.phone,
         linkedClient.value?.custom_fields?.telefon,
         conversation.participant_username,
-        conversation.channel === 'wappi' ? conversation.participant_id : null,
+        conversation.channel === 'wappi' || conversation.channel === 'wappi_erfox' ? conversation.participant_id : null,
         conversation.participant_id,
     ];
 
@@ -2752,7 +2757,7 @@ function apiValueForField(key) {
     const normalizedKey = key.toLowerCase();
     const rawContact = messengerApiContact.value.replace(/^@/, '').trim();
     const looksLikePhone = /^\+?\d[\d\s()-]{6,}$/.test(rawContact);
-    const isWhatsApp = conversation.channel === 'wappi' || conversation.channel === 'whatsapp';
+    const isWhatsApp = conversation.channel === 'wappi' || conversation.channel === 'wappi_erfox' || conversation.channel === 'whatsapp';
 
     if (['name', 'imya', 'fio', 'full_name', 'fullname'].includes(normalizedKey)) {
         return messengerApiName.value || (!isWhatsApp && !looksLikePhone ? rawContact : '');
@@ -3059,7 +3064,7 @@ function pickRecorderMimeType(channel) {
         }
     }
 
-    const candidates = channel === 'wappi' || channel === 'telegram'
+    const candidates = channel === 'wappi' || channel === 'wappi_erfox' || channel === 'telegram'
         ? [
             'audio/ogg;codecs=opus',
             'audio/webm;codecs=opus',
@@ -3218,7 +3223,7 @@ async function sendVoiceMessage() {
         const channel = selectedConversation.value?.channel || '';
         const extension = channel === 'instagram'
             ? (mimeType.includes('wav') ? 'wav' : 'm4a')
-            : channel === 'wappi'
+            : channel === 'wappi' || channel === 'wappi_erfox'
                 ? (mimeType.includes('ogg') ? 'ogg' : (mimeType.includes('mp4') || mimeType.includes('aac') ? 'm4a' : 'webm'))
                 : ((mimeType.includes('mp4') || mimeType.includes('aac')) ? 'm4a' : 'webm');
         const blob = new Blob(chunks, { type: mimeType || 'application/octet-stream' });

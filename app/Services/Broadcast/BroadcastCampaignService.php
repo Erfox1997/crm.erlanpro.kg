@@ -7,6 +7,7 @@ use App\Jobs\ProcessBroadcastCampaignJob;
 use App\Models\BroadcastCampaign;
 use App\Models\BroadcastRecipient;
 use App\Models\CompanyIntegration;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -57,7 +58,7 @@ class BroadcastCampaignService
         }
 
         $scheduledAt = ! empty($data['scheduled_at'])
-            ? \Illuminate\Support\Carbon::parse($data['scheduled_at'])
+            ? Carbon::parse($data['scheduled_at'])
             : null;
 
         $isFuture = $scheduledAt !== null && $scheduledAt->isFuture();
@@ -176,7 +177,7 @@ class BroadcastCampaignService
             ->first();
 
         $connected = match ($provider) {
-            IntegrationProvider::Wappi => $record !== null
+            IntegrationProvider::Wappi, IntegrationProvider::WappiErfox => $record !== null
                 && filled($record->api_token)
                 && filled($record->metadata['profile_id'] ?? null),
             IntegrationProvider::Telegram => $record !== null

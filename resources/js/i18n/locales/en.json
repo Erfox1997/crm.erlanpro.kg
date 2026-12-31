@@ -873,6 +873,7 @@
     "apiToken": "API token",
     "newApiToken": "New API token",
     "wappiTokenHint": "API token from the Wappi dashboard",
+    "wappiErfoxTokenHint": "API key from the wappi.erfox.kg dashboard",
     "webhookAuto": "Webhook (configured automatically on save)",
     "newBotToken": "New bot token",
     "botFatherHint": "Token from {'@'}BotFather",

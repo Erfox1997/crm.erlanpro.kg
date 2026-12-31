@@ -38,6 +38,10 @@ const props = defineProps({
         type: String,
         default: '',
     },
+    wappiErfoxWebhookUrl: {
+        type: String,
+        default: '',
+    },
     chatGptModels: {
         type: Array,
         default: () => [
@@ -160,8 +164,8 @@ function resetSecretFields(provider) {
         tokenInputs.chatgpt = '';
     }
 
-    if (provider === 'wappi') {
-        tokenInputs.wappi = '';
+    if (provider === 'wappi' || provider === 'wappi_erfox') {
+        tokenInputs[provider] = '';
     }
 
     if (provider === 'telegram') {
@@ -178,6 +182,10 @@ function closeIntegration() {
 function providerTitle(item) {
     if (item.provider === 'wappi') {
         return 'wappi';
+    }
+
+    if (item.provider === 'wappi_erfox') {
+        return 'Wappi Erfox';
     }
 
     if (item.provider === 'whatsapp') {
@@ -205,7 +213,7 @@ const profileIdInputs = reactive(
     Object.fromEntries(
         integrationItems.value.map((item) => [
             item.provider,
-            item.provider === 'wappi' ? (item.profile_id ?? '') : '',
+            item.provider === 'wappi' || item.provider === 'wappi_erfox' ? (item.profile_id ?? '') : '',
         ]),
     ),
 );
@@ -230,7 +238,7 @@ const forms = reactive(
         integrationItems.value.map((item) => [
             item.provider,
             useForm(
-                item.provider === 'wappi'
+                item.provider === 'wappi' || item.provider === 'wappi_erfox'
                     ? { api_token: '', profile_id: '' }
                     : item.provider === 'chatgpt'
                         ? { api_token: '', model: item.model || '' }
@@ -268,13 +276,18 @@ function chatGptCanSave(item) {
 }
 
 function saveWappi() {
-    const form = forms.wappi;
-    form.api_token = tokenInputs.wappi;
-    form.profile_id = profileIdInputs.wappi;
-    form.put(route('integrations.update', 'wappi'), {
+    const provider = selectedItem.value?.provider;
+    if (provider !== 'wappi' && provider !== 'wappi_erfox') {
+        return;
+    }
+
+    const form = forms[provider];
+    form.api_token = tokenInputs[provider];
+    form.profile_id = profileIdInputs[provider];
+    form.put(route('integrations.update', provider), {
         preserveScroll: true,
         onSuccess: () => {
-            tokenInputs.wappi = '';
+            tokenInputs[provider] = '';
             form.reset('api_token');
         },
     });
@@ -299,7 +312,15 @@ function isMetaProvider(provider) {
 }
 
 function isWappiProvider(provider) {
-    return provider === 'wappi';
+    return provider === 'wappi' || provider === 'wappi_erfox';
+}
+
+function wappiWebhookUrlFor(provider) {
+    return provider === 'wappi_erfox' ? props.wappiErfoxWebhookUrl : props.wappiWebhookUrl;
+}
+
+function wappiTokenHint(provider) {
+    return provider === 'wappi_erfox' ? t('integrations.wappiErfoxTokenHint') : t('integrations.wappiTokenHint');
 }
 
 function isWhatsappProvider(provider) {
@@ -524,13 +545,18 @@ function shopCanSave() {
 }
 
 function wappiCanSave() {
-    const form = forms.wappi;
-    const item = integrationItems.value.find((row) => row.provider === 'wappi');
+    const provider = selectedItem.value?.provider;
+    if (provider !== 'wappi' && provider !== 'wappi_erfox') {
+        return false;
+    }
+
+    const form = forms[provider];
+    const item = integrationItems.value.find((row) => row.provider === provider);
 
     return (
         !form.processing &&
-        !!profileIdInputs.wappi?.trim() &&
-        (!!tokenInputs.wappi?.trim() || !!item?.has_token)
+        !!profileIdInputs[provider]?.trim() &&
+        (!!tokenInputs[provider]?.trim() || !!item?.has_token)
     );
 }
 </script>
@@ -740,32 +766,35 @@ function wappiCanSave() {
                         {{ selectedItem.key_hint }}
                     </p>
                     <div>
-                        <InputLabel for="wappi_api_token" :value="t('integrations.apiToken')" />
+                        <InputLabel :for="selectedItem.provider + '_api_token'" :value="t('integrations.apiToken')" />
                         <TextInput
-                            id="wappi_api_token"
-                            v-model="tokenInputs.wappi"
+                            :id="selectedItem.provider + '_api_token'"
+                            v-model="tokenInputs[selectedItem.provider]"
                             type="password"
                             class="mt-1 block w-full font-mono text-sm"
                             autocomplete="off"
                         />
-                        <InputError class="mt-2" :message="forms.wappi?.errors?.api_token" />
+                        <p class="mt-1 text-xs text-slate-500">
+                            {{ wappiTokenHint(selectedItem.provider) }}
+                        </p>
+                        <InputError class="mt-2" :message="forms[selectedItem.provider]?.errors?.api_token" />
                     </div>
                     <div>
-                        <InputLabel for="wappi_profile_id" :value="t('integrations.profileId')" />
+                        <InputLabel :for="selectedItem.provider + '_profile_id'" :value="t('integrations.profileId')" />
                         <TextInput
-                            id="wappi_profile_id"
-                            v-model="profileIdInputs.wappi"
+                            :id="selectedItem.provider + '_profile_id'"
+                            v-model="profileIdInputs[selectedItem.provider]"
                             type="text"
                             class="mt-1 block w-full font-mono text-sm"
                             autocomplete="off"
                         />
-                        <InputError class="mt-2" :message="forms.wappi?.errors?.profile_id" />
+                        <InputError class="mt-2" :message="forms[selectedItem.provider]?.errors?.profile_id" />
                     </div>
                     <p
-                        v-if="wappiWebhookUrl"
+                        v-if="wappiWebhookUrlFor(selectedItem.provider)"
                         class="break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-slate-600"
                     >
-                        {{ wappiWebhookUrl }}
+                        {{ wappiWebhookUrlFor(selectedItem.provider) }}
                     </p>
                     <div class="flex flex-wrap gap-2">
                         <PrimaryButton type="submit" :disabled="!wappiCanSave()">

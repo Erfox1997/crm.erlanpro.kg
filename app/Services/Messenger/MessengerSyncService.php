@@ -9,6 +9,7 @@ use App\Services\Facebook\FacebookMessengerService;
 use App\Services\Instagram\InstagramMessengerService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\WappiErfox\WappiErfoxMessengerService;
 
 class MessengerSyncService
 {
@@ -16,6 +17,7 @@ class MessengerSyncService
         private InstagramMessengerService $instagram,
         private FacebookMessengerService $facebook,
         private WappiMessengerService $wappi,
+        private WappiErfoxMessengerService $wappiErfox,
         private TelegramMessengerService $telegram,
     ) {}
 
@@ -40,12 +42,14 @@ class MessengerSyncService
         $instagramIntegrations = $this->instagram->integrationsForCompany($companyId);
         $facebookIntegrations = $this->facebook->integrationsForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
 
         if (
             $instagramIntegrations->isEmpty()
             && $facebookIntegrations->isEmpty()
             && ! $wappiIntegration
+            && ! $wappiErfoxIntegration
             && ! $telegramIntegration
         ) {
             return [
@@ -104,6 +108,18 @@ class MessengerSyncService
             $errors = array_merge($errors, $result['errors']);
         }
 
+        if ($wappiErfoxIntegration) {
+            $result = $this->wappiErfox->syncConversations(
+                $wappiErfoxIntegration,
+                $days,
+                $maxConversations,
+                $hours,
+                $priorityIds,
+            );
+            $synced += $result['synced'];
+            $errors = array_merge($errors, $result['errors']);
+        }
+
         return [
             'synced' => $synced,
             'errors' => $errors,
@@ -122,6 +138,7 @@ class MessengerSyncService
                 IntegrationProvider::Instagram->value,
                 IntegrationProvider::Facebook->value,
                 IntegrationProvider::Wappi->value,
+                IntegrationProvider::WappiErfox->value,
                 IntegrationProvider::Telegram->value,
             ])
             ->whereNotNull('api_token')

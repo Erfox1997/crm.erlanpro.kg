@@ -30,6 +30,7 @@ use App\Services\Meta\MetaMessagingSupport;
 use App\Services\Shop\ShopIntegrationService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\WappiErfox\WappiErfoxMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
 use Carbon\Carbon;
 use Illuminate\Http\Client\RequestException;
@@ -37,6 +38,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -52,6 +54,7 @@ class MessengerController extends Controller
         private InstagramMessengerService $instagram,
         private FacebookMessengerService $facebook,
         private WappiMessengerService $wappi,
+        private WappiErfoxMessengerService $wappiErfox,
         private WhatsappCloudService $whatsapp,
         private TelegramMessengerService $telegram,
         private ChatGptService $chatGpt,
@@ -79,6 +82,7 @@ class MessengerController extends Controller
         if ($wappiIntegration) {
             $this->wappi->ensureWebhookTypes($wappiIntegration);
         }
+        $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $chatGptIntegration = $this->chatGpt->integrationForCompany($companyId);
@@ -161,6 +165,7 @@ class MessengerController extends Controller
             'instagramConnected' => $instagramIntegration !== null,
             'facebookConnected' => $facebookIntegration !== null,
             'wappiConnected' => $wappiIntegration !== null,
+            'wappiErfoxConnected' => $wappiErfoxIntegration !== null,
             'whatsappConnected' => $whatsappIntegration !== null,
             'telegramConnected' => $telegramIntegration !== null,
             'chatGptConnected' => $chatGptIntegration !== null,
@@ -225,12 +230,14 @@ class MessengerController extends Controller
         $instagramIntegration = $this->instagram->integrationForCompany($companyId);
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $channels = array_values(array_filter([
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
             $wappiIntegration ? IntegrationProvider::Wappi->value : null,
+            $wappiErfoxIntegration ? IntegrationProvider::WappiErfox->value : null,
             $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
         ]));
@@ -358,6 +365,7 @@ class MessengerController extends Controller
         $instagramIntegration = $this->instagram->integrationForCompany($companyId);
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
@@ -366,6 +374,7 @@ class MessengerController extends Controller
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
             $wappiIntegration ? IntegrationProvider::Wappi->value : null,
+            $wappiErfoxIntegration ? IntegrationProvider::WappiErfox->value : null,
             $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
         ]));
@@ -441,6 +450,25 @@ class MessengerController extends Controller
 
     private function refreshWappiThread(MessengerConversation $conversation): void
     {
+        if ($conversation->channel === IntegrationProvider::WappiErfox->value) {
+            $integration = $this->wappiErfox->integrationForCompany((int) $conversation->company_id);
+            if (! $integration || ! Cache::add('wappi-erfox-pull:'.$conversation->id, 1, 15)) {
+                return;
+            }
+
+            try {
+                $this->wappiErfox->pullConversationMessages($integration, $conversation);
+                $conversation->refresh();
+            } catch (\Throwable $e) {
+                Log::warning('Wappi Erfox history pull failed', [
+                    'conversation_id' => $conversation->id,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+
+            return;
+        }
+
         if ($conversation->channel !== IntegrationProvider::Wappi->value) {
             return;
         }
@@ -573,7 +601,7 @@ class MessengerController extends Controller
 
         $conversation = $message->conversation()->firstOrFail();
 
-        if ($conversation->channel === IntegrationProvider::Wappi->value) {
+        if (in_array($conversation->channel, [IntegrationProvider::Wappi->value, IntegrationProvider::WappiErfox->value], true)) {
             $attachment = $message->normalizedAttachments()[$index] ?? null;
 
             if (! is_array($attachment)) {
@@ -600,9 +628,13 @@ class MessengerController extends Controller
                 return $this->metaAttachments->streamRemoteUrl($remoteUrl, []);
             }
 
-            $integration = $this->wappi->integrationForCompany($companyId);
+            $integration = $conversation->channel === IntegrationProvider::WappiErfox->value
+                ? $this->wappiErfox->integrationForCompany($companyId)
+                : $this->wappi->integrationForCompany($companyId);
             if ($integration) {
-                $stored = $this->wappi->fetchAndStoreMessageMedia($integration, $message, $index);
+                $stored = $conversation->channel === IntegrationProvider::WappiErfox->value
+                    ? $this->wappiErfox->fetchAndStoreMessageMedia($integration, $message, $index)
+                    : $this->wappi->fetchAndStoreMessageMedia($integration, $message, $index);
                 $message->refresh();
                 $attachment = $message->normalizedAttachments()[$index] ?? $attachment;
                 $localPath = is_string($stored)
@@ -712,9 +744,10 @@ class MessengerController extends Controller
         $instagramIntegration = $this->instagram->integrationForCompany($companyId);
         $facebookIntegration = $this->facebook->integrationForCompany($companyId);
         $wappiIntegration = $this->wappi->integrationForCompany($companyId);
+        $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
 
-        if (! $instagramIntegration && ! $facebookIntegration && ! $wappiIntegration && ! $telegramIntegration) {
+        if (! $instagramIntegration && ! $facebookIntegration && ! $wappiIntegration && ! $wappiErfoxIntegration && ! $telegramIntegration) {
             return redirect()
                 ->route('integrations.index')
                 ->withErrors(['sync' => __('Подключите Instagram, Facebook, WhatsApp или Telegram в разделе «Интеграции».')]);
@@ -1022,10 +1055,38 @@ class MessengerController extends Controller
         }
 
         try {
-            /** @var \App\Models\MessengerMessage|null $sentMessage */
+            /** @var MessengerMessage|null $sentMessage */
             $sentMessage = null;
 
-            if ($conversation->channel === IntegrationProvider::Wappi->value) {
+            if ($conversation->channel === IntegrationProvider::WappiErfox->value) {
+                $integration = $this->wappiErfox->integrationForCompany($companyId);
+                if (! $integration) {
+                    return $this->messengerSendError($request, __('WhatsApp (Wappi Erfox) не подключён.'));
+                }
+
+                if ($request->hasFile('image')) {
+                    $sentMessage = $this->sendImage($this->wappiErfox, $integration, $conversation, $request->file('image'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('file')) {
+                    $sentMessage = $this->sendDocument($this->wappiErfox, $integration, $conversation, $request->file('file'), (string) ($validated['body'] ?? ''));
+                } elseif ($request->hasFile('audio')) {
+                    $audio = $request->file('audio');
+                    $path = $audio->getRealPath();
+
+                    if (! is_string($path) || $path === '') {
+                        return $this->messengerSendError($request, __('Не удалось прочитать аудиофайл.'));
+                    }
+
+                    $sentMessage = $this->wappiErfox->sendAudioMessage(
+                        $integration,
+                        $conversation,
+                        $path,
+                        $audio->getClientOriginalName() ?: 'voice.webm',
+                        $audio->getMimeType(),
+                    );
+                } else {
+                    $sentMessage = $this->wappiErfox->sendMessage($integration, $conversation, (string) $validated['body']);
+                }
+            } elseif ($conversation->channel === IntegrationProvider::Wappi->value) {
                 $integration = $this->wappi->integrationForCompany($companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('WhatsApp (Wappi) не подключён.'));
@@ -1250,7 +1311,20 @@ class MessengerController extends Controller
         abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
 
         try {
-            if ($conversation->channel === IntegrationProvider::Wappi->value) {
+            if ($conversation->channel === IntegrationProvider::WappiErfox->value) {
+                $integration = $this->wappiErfox->integrationForCompany($companyId);
+                if (! $integration) {
+                    return $this->messengerSendError($request, __('WhatsApp (Wappi Erfox) не подключён.'));
+                }
+
+                if (in_array($quickReply->type, ['text', 'link'], true)) {
+                    $this->wappiErfox->sendMessage($integration, $conversation, (string) $quickReply->body);
+                } elseif (in_array($quickReply->type, ['audio', 'image', 'file'], true)) {
+                    $this->dispatchWappiErfoxQuickReply($integration, $conversation, $quickReply);
+                } else {
+                    return $this->messengerSendError($request, __('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
+                }
+            } elseif ($conversation->channel === IntegrationProvider::Wappi->value) {
                 $integration = $this->wappi->integrationForCompany($companyId);
                 if (! $integration) {
                     return $this->messengerSendError($request, __('WhatsApp (Wappi) не подключён.'));
@@ -1468,7 +1542,7 @@ class MessengerController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, MessengerConversation>  $conversations
+     * @param  Collection<int, MessengerConversation>  $conversations
      * @return array<int, int>
      */
     private function unreadCountsForPage($conversations): array
@@ -1705,6 +1779,67 @@ class MessengerController extends Controller
         throw new \RuntimeException(__('Медиа-шаблоны для Telegram пока не поддерживаются.'));
     }
 
+    protected function dispatchWappiErfoxQuickReply(
+        CompanyIntegration $integration,
+        MessengerConversation $conversation,
+        MessengerQuickReply $quickReply,
+    ): void {
+        if (in_array($quickReply->type, ['text', 'link'], true)) {
+            $this->wappiErfox->sendMessage($integration, $conversation, (string) $quickReply->body);
+
+            return;
+        }
+
+        if (! $quickReply->attachment_path) {
+            throw new \RuntimeException(__('Файл шаблона не найден.'));
+        }
+
+        $path = Storage::disk('local')->path($quickReply->attachment_path);
+        if (! is_file($path)) {
+            throw new \RuntimeException(__('Файл шаблона не найден.'));
+        }
+
+        if ($quickReply->type === 'audio') {
+            $this->wappiErfox->sendAudioMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'voice.m4a',
+                $quickReply->attachment_mime,
+            );
+
+            return;
+        }
+
+        if ($quickReply->type === 'image') {
+            $this->wappiErfox->sendImageMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'image.jpg',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
+        if ($quickReply->type === 'file') {
+            $this->wappiErfox->sendDocumentMessage(
+                $integration,
+                $conversation,
+                $path,
+                $quickReply->attachment_name ?: 'file',
+                $quickReply->attachment_mime,
+                $quickReply->body,
+            );
+
+            return;
+        }
+
+        throw new \RuntimeException(__('Медиа-шаблоны для WhatsApp пока не поддерживаются.'));
+    }
+
     protected function dispatchWappiQuickReply(
         CompanyIntegration $integration,
         MessengerConversation $conversation,
@@ -1885,7 +2020,7 @@ class MessengerController extends Controller
     }
 
     protected function sendImage(
-        FacebookMessengerService|InstagramMessengerService|TelegramMessengerService|WappiMessengerService $service,
+        FacebookMessengerService|InstagramMessengerService|TelegramMessengerService|WappiMessengerService|WappiErfoxMessengerService $service,
         CompanyIntegration $integration,
         MessengerConversation $conversation,
         UploadedFile $image,
@@ -1907,7 +2042,7 @@ class MessengerController extends Controller
     }
 
     protected function sendDocument(
-        TelegramMessengerService|WappiMessengerService $service,
+        TelegramMessengerService|WappiMessengerService|WappiErfoxMessengerService $service,
         CompanyIntegration $integration,
         MessengerConversation $conversation,
         UploadedFile $file,

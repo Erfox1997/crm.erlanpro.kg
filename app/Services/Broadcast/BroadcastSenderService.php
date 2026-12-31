@@ -10,6 +10,7 @@ use App\Services\Facebook\FacebookMessengerService;
 use App\Services\Instagram\InstagramMessengerService;
 use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
+use App\Services\WappiErfox\WappiErfoxMessengerService;
 use Illuminate\Http\Client\RequestException;
 use Throwable;
 
@@ -17,6 +18,7 @@ class BroadcastSenderService
 {
     public function __construct(
         private WappiMessengerService $wappi,
+        private WappiErfoxMessengerService $wappiErfox,
         private TelegramMessengerService $telegram,
         private InstagramMessengerService $instagram,
         private FacebookMessengerService $facebook,
@@ -83,6 +85,7 @@ class BroadcastSenderService
 
         match ($campaign->channel) {
             IntegrationProvider::Wappi->value => $this->sendWappi($companyId, $conversation, $body),
+            IntegrationProvider::WappiErfox->value => $this->sendWappiErfox($companyId, $conversation, $body),
             IntegrationProvider::Telegram->value => $this->sendTelegram($companyId, $conversation, $body),
             IntegrationProvider::Instagram->value => $this->sendInstagram($companyId, $conversation, $body),
             IntegrationProvider::Facebook->value => $this->sendFacebook($companyId, $conversation, $body),
@@ -98,6 +101,16 @@ class BroadcastSenderService
         }
 
         $this->wappi->sendMessage($integration, $conversation, $body);
+    }
+
+    protected function sendWappiErfox(int $companyId, MessengerConversation $conversation, string $body): void
+    {
+        $integration = $this->wappiErfox->integrationForCompany($companyId);
+        if (! $integration) {
+            throw new \RuntimeException(__('WhatsApp (Wappi Erfox) не подключён.'));
+        }
+
+        $this->wappiErfox->sendMessage($integration, $conversation, $body);
     }
 
     protected function sendTelegram(int $companyId, MessengerConversation $conversation, string $body): void

@@ -80,6 +80,11 @@ return [
         'timeout' => (int) env('WAPPI_TIMEOUT', 60),
     ],
 
+    'wappi_erfox' => [
+        'base_url' => env('WAPPI_ERFOX_BASE_URL', 'https://wappi.erfox.kg'),
+        'timeout' => (int) env('WAPPI_ERFOX_TIMEOUT', 20),
+    ],
+
     'telegram' => [
         'timeout' => (int) env('TELEGRAM_TIMEOUT', 60),
         // 1) Manager Mini App + messenger notifications (@crmErlanPro_bot)

@@ -13,6 +13,7 @@ use App\Services\Broadcast\BroadcastCampaignService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -142,7 +143,7 @@ class BroadcastController extends Controller
 
         try {
             $stats = $this->audience->preview($companyId, $validated);
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             return response()->json([
                 'message' => collect($e->errors())->flatten()->first(),
                 'errors' => $e->errors(),
@@ -267,7 +268,7 @@ class BroadcastController extends Controller
             ->map(function (IntegrationProvider $provider) use ($stored) {
                 $record = $stored->get($provider->value);
                 $connected = match ($provider) {
-                    IntegrationProvider::Wappi => $record !== null
+                    IntegrationProvider::Wappi, IntegrationProvider::WappiErfox => $record !== null
                         && filled($record->api_token)
                         && filled($record->metadata['profile_id'] ?? null),
                     IntegrationProvider::Telegram => $record !== null

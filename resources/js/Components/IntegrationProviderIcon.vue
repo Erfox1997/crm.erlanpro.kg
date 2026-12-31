@@ -10,7 +10,7 @@ defineProps({
 <template>
   <!-- Wappi (WhatsApp API) -->
   <span
-    v-if="provider === 'wappi'"
+    v-if="provider === 'wappi' || provider === 'wappi_erfox'"
     class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-sm"
     aria-hidden="true"
   >

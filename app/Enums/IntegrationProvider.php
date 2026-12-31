@@ -5,6 +5,7 @@ namespace App\Enums;
 enum IntegrationProvider: string
 {
     case Wappi = 'wappi';
+    case WappiErfox = 'wappi_erfox';
     case Whatsapp = 'whatsapp';
     case Instagram = 'instagram';
     case Telegram = 'telegram';
@@ -17,6 +18,7 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'wappi',
+            self::WappiErfox => 'Wappi Erfox',
             self::Whatsapp => 'Whatsapp',
             self::Instagram => 'Instagram',
             self::Telegram => 'Telegram',
@@ -31,6 +33,9 @@ enum IntegrationProvider: string
     {
         return match ($this) {
             self::Wappi => 'WhatsApp через Wappi — входящие сообщения и чаты.',
+            self::WappiErfox => app()->getLocale() === 'en'
+                ? 'WhatsApp through wappi.erfox.kg. The existing Wappi integration stays available.'
+                : 'WhatsApp через wappi.erfox.kg. Старая интеграция Wappi остаётся отдельно.',
             self::Whatsapp => app()->getLocale() === 'en'
                 ? 'Official WhatsApp Cloud API. Connect your WhatsApp Business number and keep using the phone app.'
                 : 'Официальный WhatsApp Cloud API. Подключите номер WhatsApp Business и продолжайте пользоваться приложением на телефоне.',
