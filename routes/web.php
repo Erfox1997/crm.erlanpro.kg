@@ -242,6 +242,9 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
         ->name('messenger.whatsapp-template.send');
     Route::post('/messenger/conversations/{conversation}/client', [MessengerController::class, 'saveClient'])->name('messenger.save-client');
     Route::post('/messenger/conversations/{conversation}/mark-unread', [MessengerController::class, 'markUnread'])->name('messenger.mark-unread');
+    Route::delete('/messenger/conversations/{conversation}/messages', [MessengerController::class, 'clearConversationMessages'])->name('messenger.conversations.clear');
+    Route::post('/messenger/conversations/{conversation}/archive', [MessengerController::class, 'archiveConversation'])->name('messenger.conversations.archive');
+    Route::delete('/messenger/conversations/{conversation}/archive', [MessengerController::class, 'unarchiveConversation'])->name('messenger.conversations.unarchive');
     Route::patch('/messenger/conversations/{conversation}/assignee', [MessengerController::class, 'reassign'])->name('messenger.reassign');
     Route::patch('/messenger/conversations/{conversation}/receipt', [MessengerController::class, 'updateReceiptPreference'])->name('messenger.receipt');
     Route::post('/messenger/mark-all-read', [MessengerController::class, 'markAllRead'])->name('messenger.mark-all-read');
@@ -305,6 +308,7 @@ Route::middleware(['auth', 'verified', 'company', 'tenant', 'page.access'])->gro
     Route::post('/integrations/whatsapp/embedded-signup', [IntegrationController::class, 'completeWhatsappEmbeddedSignup'])->name('integrations.whatsapp.embedded-signup');
     Route::get('/integrations/whatsapp/templates', [IntegrationController::class, 'whatsappTemplates'])->name('integrations.whatsapp.templates');
     Route::post('/integrations/whatsapp/templates', [IntegrationController::class, 'storeWhatsappTemplate'])->name('integrations.whatsapp.templates.store');
+    Route::put('/integrations/whatsapp-routing', [IntegrationController::class, 'updateWhatsappRouting'])->name('integrations.whatsapp-routing');
     Route::put('/integrations/{provider}', [IntegrationController::class, 'update'])->name('integrations.update');
     Route::delete('/integrations/{provider}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
     Route::get('/tariffs', [TariffController::class, 'index'])->name('tariffs.index');

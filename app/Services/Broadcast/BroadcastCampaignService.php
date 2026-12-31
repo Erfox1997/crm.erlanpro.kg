@@ -7,6 +7,7 @@ use App\Jobs\ProcessBroadcastCampaignJob;
 use App\Models\BroadcastCampaign;
 use App\Models\BroadcastRecipient;
 use App\Models\CompanyIntegration;
+use App\Services\Whatsapp\WhatsappRoutingService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +34,7 @@ class BroadcastCampaignService
     public function create(int $companyId, int $userId, array $data): BroadcastCampaign
     {
         $this->assertChannelConnected($companyId, (string) $data['channel']);
+        $this->assertBroadcastWhatsappChannel($companyId, (string) $data['channel']);
 
         $criteria = [
             'audience_type' => $data['audience_type'],
@@ -50,7 +52,7 @@ class BroadcastCampaignService
             ]);
         }
 
-        $sendable = $rows->whereNotNull('conversation_id')->count();
+        $sendable = $rows->whereNull('skip_reason')->count();
         if ($sendable < 1) {
             throw ValidationException::withMessages([
                 'channel' => __('У выбранных клиентов нет диалогов в этом канале.'),
@@ -90,16 +92,16 @@ class BroadcastCampaignService
 
             $now = now();
             $payload = $rows->map(function (array $row) use ($campaign, $now) {
-                $hasConversation = $row['conversation_id'] !== null;
+                $canSend = ($row['skip_reason'] ?? null) === null;
 
                 return [
                     'broadcast_campaign_id' => $campaign->id,
                     'client_id' => $row['client_id'],
                     'messenger_conversation_id' => $row['conversation_id'],
-                    'status' => $hasConversation
+                    'status' => $canSend
                         ? BroadcastRecipient::STATUS_PENDING
                         : BroadcastRecipient::STATUS_SKIPPED,
-                    'error_message' => $hasConversation ? null : $row['skip_reason'],
+                    'error_message' => $canSend ? null : $row['skip_reason'],
                     'sent_at' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
@@ -111,7 +113,7 @@ class BroadcastCampaignService
             }
 
             $campaign->forceFill([
-                'skipped_count' => $rows->whereNull('conversation_id')->count(),
+                'skipped_count' => $rows->whereNotNull('skip_reason')->count(),
             ])->save();
 
             return $campaign->fresh();
@@ -189,6 +191,21 @@ class BroadcastCampaignService
         if (! $connected) {
             throw ValidationException::withMessages([
                 'channel' => __('Канал «:channel» не подключён.', ['channel' => $provider->label()]),
+            ]);
+        }
+    }
+
+    protected function assertBroadcastWhatsappChannel(int $companyId, string $channel): void
+    {
+        $routing = app(WhatsappRoutingService::class);
+        if (! $routing->isFamily($channel)) {
+            return;
+        }
+
+        $selected = $routing->broadcastChannel($companyId);
+        if ($selected !== null && $channel !== $selected) {
+            throw ValidationException::withMessages([
+                'channel' => __('Для рассылки WhatsApp выбран другой канал. Измените это в интеграциях.'),
             ]);
         }
     }

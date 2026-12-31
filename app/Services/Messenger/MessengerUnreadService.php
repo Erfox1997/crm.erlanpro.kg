@@ -4,6 +4,7 @@ namespace App\Services\Messenger;
 
 use App\Models\MessengerConversation;
 use App\Models\User;
+use App\Services\Whatsapp\WhatsappRoutingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -11,6 +12,7 @@ class MessengerUnreadService
 {
     public function __construct(
         private ChatDistributionService $chatDistribution,
+        private WhatsappRoutingService $whatsappRouting,
     ) {}
 
     public function unreadCountForConversation(MessengerConversation $conversation): int
@@ -37,17 +39,20 @@ class MessengerUnreadService
             ->join('messenger_conversations as c', 'c.id', '=', 'm.messenger_conversation_id')
             ->where('m.company_id', $companyId)
             ->where('m.direction', 'inbound')
+            ->whereNull('c.archived_at')
             ->where(function ($inner) {
                 $inner->whereNull('c.last_read_at')
                     ->orWhereColumn('m.sent_at', '>', 'c.last_read_at');
             });
 
         $this->applyVisibility($query, $companyId, $user, 'c');
+        $this->applyChatChannels($query, $companyId, 'c');
 
         $messageUnread = (int) $query->count();
 
         $markedOnly = DB::table('messenger_conversations as c')
             ->where('c.company_id', $companyId)
+            ->whereNull('c.archived_at')
             ->where('c.is_marked_unread', true)
             ->whereNotExists(function ($exists) {
                 $exists->select(DB::raw(1))
@@ -61,6 +66,7 @@ class MessengerUnreadService
             });
 
         $this->applyVisibility($markedOnly, $companyId, $user, 'c');
+        $this->applyChatChannels($markedOnly, $companyId, 'c');
 
         return $messageUnread + (int) $markedOnly->count();
     }
@@ -94,9 +100,11 @@ class MessengerUnreadService
     {
         $idsQuery = DB::table('messenger_conversations as c')
             ->where('c.company_id', $companyId)
+            ->whereNull('c.archived_at')
             ->select('c.id');
 
         $this->applyVisibility($idsQuery, $companyId, $user, 'c');
+        $this->applyChatChannels($idsQuery, $companyId, 'c');
 
         $ids = $idsQuery->pluck('id');
 
@@ -119,6 +127,7 @@ class MessengerUnreadService
     {
         return MessengerConversation::query()
             ->where('company_id', $companyId)
+            ->whereNull('archived_at')
             ->whereNotNull('external_id')
             ->where(function ($query) {
                 $query->where('is_marked_unread', true)
@@ -136,6 +145,20 @@ class MessengerUnreadService
     /**
      * @param  \Illuminate\Database\Query\Builder  $query
      */
+    protected function applyChatChannels($query, int $companyId, string $alias): void
+    {
+        $chatChannel = $this->whatsappRouting->chatChannel($companyId);
+        $family = $this->whatsappRouting->family();
+
+        $query->where(function ($inner) use ($alias, $family, $chatChannel) {
+            $inner->whereNotIn("{$alias}.channel", $family);
+
+            if ($chatChannel !== null) {
+                $inner->orWhere("{$alias}.channel", $chatChannel);
+            }
+        });
+    }
+
     protected function applyVisibility($query, int $companyId, ?User $user, string $alias): void
     {
         if ($user === null || $user->is_platform_admin || $user->company_role === 'owner') {

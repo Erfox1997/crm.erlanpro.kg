@@ -8,7 +8,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
@@ -57,6 +57,14 @@ const props = defineProps({
     loadError: {
         type: String,
         default: null,
+    },
+    whatsappRouting: {
+        type: Object,
+        default: () => ({
+            chat_channel: null,
+            broadcast_channel: null,
+            connected: [],
+        }),
     },
 });
 
@@ -166,6 +174,7 @@ function resetSecretFields(provider) {
 
     if (provider === 'wappi' || provider === 'wappi_erfox') {
         tokenInputs[provider] = '';
+        profileIdInputs[provider] = item?.has_token ? (item.profile_id ?? '') : '';
     }
 
     if (provider === 'telegram') {
@@ -544,6 +553,39 @@ function shopCanSave() {
     );
 }
 
+const routingForm = useForm({
+    chat_channel: props.whatsappRouting?.chat_channel || '',
+    broadcast_channel: props.whatsappRouting?.broadcast_channel || '',
+});
+
+const routingChannels = computed(() => asList(props.whatsappRouting?.connected));
+
+watch(
+    () => props.whatsappRouting,
+    (value) => {
+        routingForm.chat_channel = value?.chat_channel || '';
+        routingForm.broadcast_channel = value?.broadcast_channel || '';
+    },
+);
+
+function saveWhatsappRouting() {
+    routingForm.put(route('integrations.whatsapp-routing'), {
+        preserveScroll: true,
+    });
+}
+
+function blockedWappiLabel(item) {
+    if (item?.blocked_by === 'wappi') {
+        return 'wappi';
+    }
+
+    if (item?.blocked_by === 'wappi_erfox') {
+        return 'Wappi Erfox';
+    }
+
+    return '';
+}
+
 function wappiCanSave() {
     const provider = selectedItem.value?.provider;
     if (provider !== 'wappi' && provider !== 'wappi_erfox') {
@@ -581,6 +623,53 @@ function wappiCanSave() {
                     class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
                 >
                     {{ page.props.flash.success }}
+                </div>
+
+                <div
+                    v-if="routingChannels.length"
+                    class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                >
+                    <h2 class="text-lg font-semibold text-slate-900">{{ t('integrations.whatsappRoutingTitle') }}</h2>
+                    <p class="mt-1 text-sm text-slate-500">{{ t('integrations.whatsappRoutingHint') }}</p>
+                    <form class="mt-4 grid gap-4 sm:grid-cols-2" @submit.prevent="saveWhatsappRouting">
+                        <div>
+                            <InputLabel :value="t('integrations.whatsappChatChannel')" />
+                            <select
+                                v-model="routingForm.chat_channel"
+                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                            >
+                                <option
+                                    v-for="channel in routingChannels"
+                                    :key="'chat-' + channel.value"
+                                    :value="channel.value"
+                                >
+                                    {{ channel.label }}
+                                </option>
+                            </select>
+                            <InputError class="mt-2" :message="routingForm.errors.chat_channel" />
+                        </div>
+                        <div>
+                            <InputLabel :value="t('integrations.whatsappBroadcastChannel')" />
+                            <select
+                                v-model="routingForm.broadcast_channel"
+                                class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-[#2f6bff] focus:ring-[#2f6bff]"
+                            >
+                                <option
+                                    v-for="channel in routingChannels"
+                                    :key="'broadcast-' + channel.value"
+                                    :value="channel.value"
+                                >
+                                    {{ channel.label }}
+                                </option>
+                            </select>
+                            <InputError class="mt-2" :message="routingForm.errors.broadcast_channel" />
+                        </div>
+                        <div class="sm:col-span-2">
+                            <PrimaryButton type="submit" :disabled="routingForm.processing">
+                                {{ t('integrations.save') }}
+                            </PrimaryButton>
+                        </div>
+                    </form>
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -748,6 +837,15 @@ function wappiCanSave() {
                     </form>
                 </div>
 
+                <div
+                    v-else-if="isWappiProvider(selectedItem.provider) && selectedItem.blocked_by && !selectedItem.has_token"
+                    class="mt-5 space-y-3"
+                >
+                    <p class="text-sm text-slate-600">
+                        {{ t('integrations.wappiExclusive', { name: blockedWappiLabel(selectedItem) }) }}
+                    </p>
+                </div>
+
                 <form
                     v-else-if="isWappiProvider(selectedItem.provider)"
                     class="mt-5 space-y-4"
@@ -791,7 +889,7 @@ function wappiCanSave() {
                         <InputError class="mt-2" :message="forms[selectedItem.provider]?.errors?.profile_id" />
                     </div>
                     <p
-                        v-if="wappiWebhookUrlFor(selectedItem.provider)"
+                        v-if="selectedItem.has_token && wappiWebhookUrlFor(selectedItem.provider)"
                         class="break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-slate-600"
                     >
                         {{ wappiWebhookUrlFor(selectedItem.provider) }}

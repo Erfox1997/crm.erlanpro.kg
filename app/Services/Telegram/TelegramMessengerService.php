@@ -367,6 +367,9 @@ class TelegramMessengerService
         [$body, $attachments] = $this->resolveBodyAndAttachments($integration, $message);
         $sharedPhone = $this->sharedContactPhoneFromMessage($message);
         $sentAt = $this->resolveSentAt($message);
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return false;
+        }
 
         if ($body === '' && $sharedPhone !== null) {
             $body = $sharedPhone;

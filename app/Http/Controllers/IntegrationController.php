@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\IntegrationProvider;
+use App\Models\Company;
 use App\Models\CompanyIntegration;
 use App\Services\ChatGpt\ChatGptService;
 use App\Services\Facebook\FacebookMessengerService;
@@ -14,6 +15,7 @@ use App\Services\Wappi\WappiMessengerService;
 use App\Services\WappiErfox\WappiErfoxMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
 use App\Services\Whatsapp\WhatsappEmbeddedSignupService;
+use App\Services\Whatsapp\WhatsappRoutingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +38,11 @@ class IntegrationController extends Controller
                 'wappiWebhookUrl' => route('webhooks.wappi.handle'),
                 'wappiErfoxWebhookUrl' => route('webhooks.wappi-erfox.handle'),
                 'chatGptModels' => array_values(app(ChatGptService::class)->preferredModels()),
+                'whatsappRouting' => [
+                    'chat_channel' => null,
+                    'broadcast_channel' => null,
+                    'connected' => [],
+                ],
                 'loadError' => config('app.debug')
                     ? $e->getMessage()
                     : __('Не удалось загрузить интеграции. Обновите страницу или переподключите токены.'),
@@ -65,7 +72,7 @@ class IntegrationController extends Controller
             IntegrationProvider::Shop,
         ];
 
-        $integrations = collect($providers)->map(function (IntegrationProvider $provider) use ($stored) {
+        $integrations = collect($providers)->map(function (IntegrationProvider $provider) use ($stored, $companyId) {
             $records = $stored->get($provider->value, collect());
             $record = $records->first();
             $metadata = $record?->safeMetadata() ?? [];
@@ -165,6 +172,10 @@ class IntegrationController extends Controller
 
             if ($provider === IntegrationProvider::Wappi || $provider === IntegrationProvider::WappiErfox) {
                 $item['profile_id'] = $hasToken ? ($metadata['profile_id'] ?? null) : null;
+                $other = app(WhatsappRoutingService::class)->otherWappiProvider($provider);
+                $item['blocked_by'] = $other && app(WhatsappRoutingService::class)->isConnected($companyId, $other->value)
+                    ? $other->value
+                    : null;
 
                 if ($hasToken) {
                     $item['account'] = [
@@ -228,8 +239,38 @@ class IntegrationController extends Controller
             'wappiWebhookUrl' => route('webhooks.wappi.handle'),
             'wappiErfoxWebhookUrl' => route('webhooks.wappi-erfox.handle'),
             'chatGptModels' => array_values(app(ChatGptService::class)->preferredModels()),
+            'whatsappRouting' => app(WhatsappRoutingService::class)->payload($companyId),
             'loadError' => null,
         ]);
+    }
+
+    public function updateWhatsappRouting(Request $request): RedirectResponse
+    {
+        $companyId = (int) $request->user()->company_id;
+        $routing = app(WhatsappRoutingService::class);
+        $connected = $routing->connectedChannels($companyId);
+
+        $validated = $request->validate([
+            'chat_channel' => ['required', 'string', 'in:'.implode(',', $routing->family())],
+            'broadcast_channel' => ['required', 'string', 'in:'.implode(',', $routing->family())],
+        ]);
+
+        if (! in_array($validated['chat_channel'], $connected, true)) {
+            return back()->withErrors([
+                'chat_channel' => __('Этот канал WhatsApp не подключён.'),
+            ]);
+        }
+
+        if (! in_array($validated['broadcast_channel'], $connected, true)) {
+            return back()->withErrors([
+                'broadcast_channel' => __('Этот канал WhatsApp не подключён.'),
+            ]);
+        }
+
+        $company = Company::query()->findOrFail($companyId);
+        $routing->save($company, $validated['chat_channel'], $validated['broadcast_channel']);
+
+        return back()->with('success', __('Настройка WhatsApp сохранена.'));
     }
 
     public function update(Request $request, string $provider): RedirectResponse
@@ -273,6 +314,15 @@ class IntegrationController extends Controller
         }
 
         $validated = $request->validate($rules);
+
+        $otherWappi = app(WhatsappRoutingService::class)->otherWappiProvider($integrationProvider);
+        if ($otherWappi && app(WhatsappRoutingService::class)->isConnected($companyId, $otherWappi->value)) {
+            return back()->withErrors([
+                'api_token' => __('Сначала отключите :name. Одновременно можно использовать только один Wappi.', [
+                    'name' => $otherWappi->label(),
+                ]),
+            ]);
+        }
 
         $apiToken = (string) ($validated['api_token'] ?? '');
         $attributes = ['api_token' => $apiToken];
@@ -417,6 +467,14 @@ class IntegrationController extends Controller
             ];
         }
 
+        $existingWappi = null;
+        if ($integrationProvider === IntegrationProvider::Wappi || $integrationProvider === IntegrationProvider::WappiErfox) {
+            $existingWappi = CompanyIntegration::query()
+                ->where('company_id', $companyId)
+                ->where('provider', $integrationProvider->value)
+                ->first();
+        }
+
         $integration = CompanyIntegration::upsertForCompany(
             $companyId,
             $integrationProvider->value,
@@ -427,6 +485,8 @@ class IntegrationController extends Controller
             try {
                 app(WappiMessengerService::class)->connectIntegration($integration);
             } catch (\Throwable $e) {
+                $this->forgetFailedWappiConnect($existingWappi, $integration);
+
                 return back()->withErrors([
                     'api_token' => __('Wappi: :msg', ['msg' => $e->getMessage()]),
                 ]);
@@ -437,6 +497,8 @@ class IntegrationController extends Controller
             try {
                 app(WappiErfoxMessengerService::class)->connectIntegration($integration);
             } catch (\Throwable $e) {
+                $this->forgetFailedWappiConnect($existingWappi, $integration);
+
                 return back()->withErrors([
                     'api_token' => __('Wappi Erfox: :msg', ['msg' => $e->getMessage()]),
                 ]);
@@ -606,6 +668,15 @@ class IntegrationController extends Controller
         }
 
         return $query->orderByDesc('id')->first();
+    }
+
+    protected function forgetFailedWappiConnect(?CompanyIntegration $existing, CompanyIntegration $integration): void
+    {
+        if ($existing !== null) {
+            return;
+        }
+
+        $integration->delete();
     }
 
     protected function maskSecret(mixed $secret): ?string

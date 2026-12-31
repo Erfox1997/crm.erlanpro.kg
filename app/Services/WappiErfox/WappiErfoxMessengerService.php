@@ -370,6 +370,9 @@ class WappiErfoxMessengerService
         }
 
         $sentAt = $this->timestampToCarbon($message['timestamp'] ?? null) ?? now();
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return false;
+        }
 
         MessengerMessage::query()->create([
             'company_id' => $integration->company_id,
@@ -469,6 +472,9 @@ class WappiErfoxMessengerService
             }
 
             $sentAt = $this->parseTime($message['sent_at'] ?? null) ?? now();
+            if ($conversation->skipsRestoredMessage($sentAt)) {
+                continue;
+            }
 
             MessengerMessage::query()->create([
                 'company_id' => $integration->company_id,

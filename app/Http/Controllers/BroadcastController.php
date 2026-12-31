@@ -10,6 +10,7 @@ use App\Models\CompanyIntegration;
 use App\Models\Pipeline;
 use App\Services\Broadcast\BroadcastAudienceService;
 use App\Services\Broadcast\BroadcastCampaignService;
+use App\Services\Whatsapp\WhatsappRoutingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,6 +42,7 @@ class BroadcastController extends Controller
             'pipelines' => $this->pipelinesPayload($companyId),
             'clientFields' => $this->clientFieldsPayload($companyId),
             'channels' => $this->channelsPayload($companyId),
+            'defaultChannel' => app(WhatsappRoutingService::class)->broadcastChannel($companyId),
             'pageTitle' => 'Рассылка',
         ]);
     }
@@ -264,8 +266,17 @@ class BroadcastController extends Controller
             ->get()
             ->keyBy('provider');
 
+        $broadcastWhatsapp = app(WhatsappRoutingService::class)->broadcastChannel($companyId);
+
         return collect(IntegrationProvider::messagingChannels())
-            ->map(function (IntegrationProvider $provider) use ($stored) {
+            ->filter(function (IntegrationProvider $provider) use ($broadcastWhatsapp) {
+                if (! in_array($provider, [IntegrationProvider::Wappi, IntegrationProvider::WappiErfox, IntegrationProvider::Whatsapp], true)) {
+                    return true;
+                }
+
+                return $broadcastWhatsapp !== null && $provider->value === $broadcastWhatsapp;
+            })
+            ->map(function (IntegrationProvider $provider) use ($stored, $companyId) {
                 $record = $stored->get($provider->value);
                 $connected = match ($provider) {
                     IntegrationProvider::Wappi, IntegrationProvider::WappiErfox => $record !== null
@@ -274,6 +285,7 @@ class BroadcastController extends Controller
                     IntegrationProvider::Telegram => $record !== null
                         && filled($record->api_token)
                         && filled($record->metadata['bot_id'] ?? null),
+                    IntegrationProvider::Whatsapp => app(WhatsappRoutingService::class)->isConnected($companyId, IntegrationProvider::Whatsapp->value),
                     default => $record !== null && filled($record->api_token),
                 };
 

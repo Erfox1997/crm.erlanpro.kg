@@ -588,6 +588,26 @@ class WhatsappCloudService
             ->first();
     }
 
+    public function conversationForPhone(
+        CompanyIntegration $integration,
+        string $phone,
+        ?string $name = null,
+        ?int $clientId = null,
+    ): MessengerConversation {
+        $digits = $this->whatsappPhone($phone);
+        if ($digits === '') {
+            throw new \RuntimeException(__('WhatsApp не настроен: нет номера получателя.'));
+        }
+
+        $conversation = $this->conversationForParticipant($integration, $digits, '', $name);
+
+        if ($clientId && ! $conversation->client_id) {
+            $conversation->update(['client_id' => $clientId]);
+        }
+
+        return $conversation->fresh() ?? $conversation;
+    }
+
     protected function conversationForParticipant(
         CompanyIntegration $integration,
         string $participantId,
@@ -1164,6 +1184,10 @@ class WhatsappCloudService
         $sentAt = isset($message['timestamp'])
             ? Carbon::createFromTimestamp((int) $message['timestamp'])
             : now();
+
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return false;
+        }
 
         $status = $direction === 'outbound'
             ? strtolower((string) ($message['history_context']['status'] ?? 'sent'))

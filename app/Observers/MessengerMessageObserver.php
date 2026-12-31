@@ -17,6 +17,19 @@ class MessengerMessageObserver
         private MessengerFunnelService $messengerFunnel,
     ) {}
 
+    public function creating(MessengerMessage $message): bool
+    {
+        $conversation = $message->messenger_conversation_id
+            ? $message->conversation()->first()
+            : null;
+
+        if ($conversation && $conversation->skipsRestoredMessage($message->sent_at)) {
+            return false;
+        }
+
+        return true;
+    }
+
     public function created(MessengerMessage $message): void
     {
         if ($message->direction !== 'inbound') {

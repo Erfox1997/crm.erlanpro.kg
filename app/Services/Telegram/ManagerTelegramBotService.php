@@ -245,6 +245,14 @@ class ManagerTelegramBotService
             return;
         }
 
+        if (! app(\App\Services\Whatsapp\WhatsappRoutingService::class)->conversationAllowedInChat($conversation)) {
+            return;
+        }
+
+        if ($conversation->isArchived()) {
+            return;
+        }
+
         $recipients = $this->recipientsForConversation($conversation);
         if ($recipients->isEmpty()) {
             return;

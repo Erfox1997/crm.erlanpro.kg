@@ -769,6 +769,9 @@ class WappiMessengerService
         [$body, $attachments] = $this->resolveBodyAndAttachments($message);
         $attachments = $this->materializeInboundAttachments($integration->company_id, $message, $attachments);
         $sentAt = $this->resolveSentAt($message);
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return false;
+        }
 
         if ($direction === 'outbound') {
             $absorbed = MessengerMessage::absorbOutboundEcho(
@@ -939,6 +942,9 @@ class WappiMessengerService
             [$body, $attachments] = $this->resolveBodyAndAttachments($message);
             $attachments = $this->materializeInboundAttachments($integration->company_id, $message, $attachments);
             $sentAt = $this->resolveSentAt($message);
+            if ($conversation->skipsRestoredMessage($sentAt)) {
+                continue;
+            }
 
             if ($direction === 'outbound') {
                 $absorbed = MessengerMessage::absorbOutboundEcho(
@@ -1116,7 +1122,7 @@ class WappiMessengerService
             }
 
             $sentAt = $this->resolveSentAt($message);
-            if ($sentAt->lt($since)) {
+            if ($sentAt->lt($since) || $conversation->skipsRestoredMessage($sentAt)) {
                 continue;
             }
 

@@ -910,6 +910,10 @@ class InstagramMessengerService
             ? Carbon::parse($messageData['created_time'])
             : now();
 
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return null;
+        }
+
         $message = MessengerMessage::query()->create([
             'company_id' => $integration->company_id,
             'messenger_conversation_id' => $conversation->id,
@@ -1297,6 +1301,10 @@ class InstagramMessengerService
         $sentAt = isset($event['timestamp'])
             ? Carbon::createFromTimestampMs((int) $event['timestamp'])
             : now();
+
+        if ($conversation->skipsRestoredMessage($sentAt)) {
+            return false;
+        }
 
         $attachments = $this->resolveWebhookAttachments($integration, $message, true);
         $body = (string) ($message['text'] ?? '');

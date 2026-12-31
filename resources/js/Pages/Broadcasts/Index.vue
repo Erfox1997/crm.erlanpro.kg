@@ -17,6 +17,7 @@ const props = defineProps({
     pipelines: { type: Array, default: () => [] },
     clientFields: { type: Array, default: () => [] },
     channels: { type: Array, default: () => [] },
+    defaultChannel: { type: String, default: null },
     pageTitle: { type: String, default: '' },
 });
 
@@ -33,7 +34,7 @@ const dateLocaleTag = computed(() => (locale.value === 'en' ? 'en-US' : 'ru-RU')
 
 const form = useForm({
     name: '',
-    channel: connectedChannels.value[0]?.value ?? props.channels[0]?.value ?? 'wappi',
+    channel: props.defaultChannel || connectedChannels.value[0]?.value || props.channels[0]?.value || 'wappi',
     audience_type: 'funnel',
     pipeline_id: props.pipelines[0]?.id ?? null,
     stage_id: props.pipelines[0]?.stages?.[0]?.id ?? null,
@@ -68,7 +69,7 @@ function statusLabel(status) {
 function openCreateModal() {
     form.clearErrors();
     form.reset();
-    form.channel = connectedChannels.value[0]?.value ?? props.channels[0]?.value ?? 'wappi';
+    form.channel = props.defaultChannel || connectedChannels.value[0]?.value || props.channels[0]?.value || 'wappi';
     form.audience_type = 'funnel';
     form.pipeline_id = props.pipelines[0]?.id ?? null;
     form.stage_id = props.pipelines[0]?.stages?.[0]?.id ?? null;

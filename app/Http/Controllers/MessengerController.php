@@ -32,6 +32,7 @@ use App\Services\Telegram\TelegramMessengerService;
 use App\Services\Wappi\WappiMessengerService;
 use App\Services\WappiErfox\WappiErfoxMessengerService;
 use App\Services\Whatsapp\WhatsappCloudService;
+use App\Services\Whatsapp\WhatsappRoutingService;
 use Carbon\Carbon;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -67,6 +68,7 @@ class MessengerController extends Controller
         private ChatDistributionService $chatDistribution,
         private ShopIntegrationService $shop,
         private GoogleContactsService $googleContacts,
+        private WhatsappRoutingService $whatsappRouting,
     ) {}
 
     public function index(Request $request): Response
@@ -164,9 +166,9 @@ class MessengerController extends Controller
         return Inertia::render('Messenger/Index', [
             'instagramConnected' => $instagramIntegration !== null,
             'facebookConnected' => $facebookIntegration !== null,
-            'wappiConnected' => $wappiIntegration !== null,
-            'wappiErfoxConnected' => $wappiErfoxIntegration !== null,
-            'whatsappConnected' => $whatsappIntegration !== null,
+            'wappiConnected' => $this->whatsappRouting->chatChannel($companyId) === IntegrationProvider::Wappi->value,
+            'wappiErfoxConnected' => $this->whatsappRouting->chatChannel($companyId) === IntegrationProvider::WappiErfox->value,
+            'whatsappConnected' => $this->whatsappRouting->chatChannel($companyId) === IntegrationProvider::Whatsapp->value,
             'telegramConnected' => $telegramIntegration !== null,
             'chatGptConnected' => $chatGptIntegration !== null,
             'instagramAccount' => $instagramIntegration ? [
@@ -233,22 +235,26 @@ class MessengerController extends Controller
         $wappiErfoxIntegration = $this->wappiErfox->integrationForCompany($companyId);
         $telegramIntegration = $this->telegram->integrationForCompany($companyId);
         $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
-        $channels = array_values(array_filter([
+        $channels = $this->whatsappRouting->messengerChannels($companyId, [
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
-            $wappiIntegration ? IntegrationProvider::Wappi->value : null,
-            $wappiErfoxIntegration ? IntegrationProvider::WappiErfox->value : null,
-            $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
-        ]));
+        ]);
 
         $messengerField = $this->clientFields->messengerFieldDefinition($companyId);
         $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
+
+        $archivedOnly = $request->boolean('archived');
 
         $paginator = MessengerConversation::query()
             ->where('company_id', $companyId)
             ->when($channels !== [], fn ($q) => $q->whereIn('channel', $channels))
             ->tap(fn ($q) => $this->chatDistribution->scopeVisibleTo($q, $user))
+            ->when(
+                $archivedOnly,
+                fn ($q) => $q->whereNotNull('archived_at'),
+                fn ($q) => $q->whereNull('archived_at'),
+            )
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->with([
@@ -270,11 +276,18 @@ class MessengerController extends Controller
             ))
             ->values();
 
+        $archivedCountQuery = MessengerConversation::query()
+            ->where('company_id', $companyId)
+            ->when($channels !== [], fn ($q) => $q->whereIn('channel', $channels))
+            ->tap(fn ($q) => $this->chatDistribution->scopeVisibleTo($q, $user))
+            ->whereNotNull('archived_at');
+
         return response()->json([
             'conversations' => $conversations,
             'page' => $paginator->currentPage(),
             'last_page' => $paginator->lastPage(),
             'total' => $paginator->total(),
+            'archived_count' => $archivedCountQuery->count(),
         ]);
     }
 
@@ -290,6 +303,8 @@ class MessengerController extends Controller
         if (! $this->chatDistribution->userCanViewConversation($user, $conversation)) {
             abort(403);
         }
+
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
 
         if ((int) $request->integer('page', 1) === 1) {
             $this->refreshWappiThread($conversation);
@@ -370,14 +385,11 @@ class MessengerController extends Controller
         $whatsappIntegration = $this->whatsapp->integrationForCompany($companyId);
         $wappiOwnPhone = $this->wappi->ownProfilePhone($wappiIntegration);
 
-        $channels = array_values(array_filter([
+        $channels = $this->whatsappRouting->messengerChannels($companyId, [
             $instagramIntegration ? IntegrationProvider::Instagram->value : null,
             $facebookIntegration ? IntegrationProvider::Facebook->value : null,
-            $wappiIntegration ? IntegrationProvider::Wappi->value : null,
-            $wappiErfoxIntegration ? IntegrationProvider::WappiErfox->value : null,
-            $whatsappIntegration ? IntegrationProvider::Whatsapp->value : null,
             $telegramIntegration ? IntegrationProvider::Telegram->value : null,
-        ]));
+        ]);
 
         $conversationRows = MessengerConversation::query()
             ->where('company_id', $companyId)
@@ -439,12 +451,20 @@ class MessengerController extends Controller
             }
         }
 
+        $archivedCount = MessengerConversation::query()
+            ->where('company_id', $companyId)
+            ->when($channels !== [], fn ($q) => $q->whereIn('channel', $channels))
+            ->tap(fn ($q) => $this->chatDistribution->scopeVisibleTo($q, $user))
+            ->whereNotNull('archived_at')
+            ->count();
+
         return response()->json([
             'server_time' => $serverTime,
             'conversations' => $conversationRows,
             'revoked_conversation_ids' => $this->revokedConversationIds($user, $companyId, $since),
             'messages' => $messages,
             'unread_count' => $this->unread->totalUnreadForCompany($companyId, $user),
+            'archived_count' => $archivedCount,
         ]);
     }
 
@@ -891,6 +911,64 @@ class MessengerController extends Controller
             ->with('success', __('Чат отмечен как непрочитанный.'));
     }
 
+    public function clearConversationMessages(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $this->authorizeMessengerConversation($request, $conversation);
+
+        MessengerMessage::query()
+            ->where('messenger_conversation_id', $conversation->id)
+            ->orderBy('id')
+            ->chunkById(100, function ($messages) {
+                foreach ($messages as $message) {
+                    $this->deleteStoredAttachments($message);
+                    $message->delete();
+                }
+            });
+
+        $conversation->update([
+            'messages_cleared_at' => now(),
+            'last_message_at' => null,
+            'last_read_at' => now(),
+            'is_marked_unread' => false,
+        ]);
+
+        $conversation->refresh();
+
+        return response()->json([
+            'conversation' => $this->serializeConversation($this->loadConversationForList($conversation)),
+            'messages' => [],
+        ]);
+    }
+
+    public function archiveConversation(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $this->authorizeMessengerConversation($request, $conversation);
+
+        $conversation->update([
+            'archived_at' => now(),
+            'last_read_at' => now(),
+            'is_marked_unread' => false,
+        ]);
+
+        $conversation->refresh();
+
+        return response()->json([
+            'conversation' => $this->serializeConversation($this->loadConversationForList($conversation)),
+        ]);
+    }
+
+    public function unarchiveConversation(Request $request, MessengerConversation $conversation): JsonResponse
+    {
+        $this->authorizeMessengerConversation($request, $conversation);
+
+        $conversation->update(['archived_at' => null]);
+        $conversation->refresh();
+
+        return response()->json([
+            'conversation' => $this->serializeConversation($this->loadConversationForList($conversation)),
+        ]);
+    }
+
     public function markAllRead(Request $request): JsonResponse|RedirectResponse
     {
         $user = $request->user();
@@ -1032,6 +1110,7 @@ class MessengerController extends Controller
         $companyId = (int) $user->company_id;
         abort_unless($conversation->company_id === $companyId, 403);
         abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
 
         $validated = $request->validate([
             'body' => 'nullable|string|max:2000',
@@ -1242,6 +1321,7 @@ class MessengerController extends Controller
         abort_unless($conversation->company_id === $companyId, 403);
         abort_unless($conversation->channel === IntegrationProvider::Whatsapp->value, 404);
         abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
 
         $integration = $this->whatsapp->integrationForConversation($conversation, $companyId);
         if (! $integration) {
@@ -1267,6 +1347,7 @@ class MessengerController extends Controller
         abort_unless($conversation->company_id === $companyId, 403);
         abort_unless($conversation->channel === IntegrationProvider::Whatsapp->value, 404);
         abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
 
         $validated = $request->validate([
             'name' => 'required|string|max:512',
@@ -1309,6 +1390,7 @@ class MessengerController extends Controller
         abort_unless($conversation->company_id === $companyId, 403);
         abort_unless($quickReply->company_id === $companyId, 403);
         abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
 
         try {
             if ($conversation->channel === IntegrationProvider::WappiErfox->value) {
@@ -1443,6 +1525,10 @@ class MessengerController extends Controller
             return null;
         }
 
+        if (! $this->whatsappRouting->conversationAllowedInChat($conversation)) {
+            return null;
+        }
+
         $this->unread->markConversationRead($conversation);
         $this->wappi->repairStoredParticipantPhone(
             $conversation,
@@ -1469,6 +1555,8 @@ class MessengerController extends Controller
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
             'send_receipt' => (bool) $conversation->send_receipt,
+            'archived_at' => $conversation->archived_at?->toIso8601String(),
+            'is_group' => $conversation->isGroupChat(),
             ...ConversationReplyWindow::payload($conversation),
         ];
 
@@ -1538,7 +1626,46 @@ class MessengerController extends Controller
             'assigned_user_id' => $conversation->assigned_user_id,
             'assigned_user_name' => $conversation->assignee?->name,
             'send_receipt' => (bool) $conversation->send_receipt,
+            'archived_at' => $conversation->archived_at?->toIso8601String(),
+            'is_group' => $conversation->isGroupChat(),
         ];
+    }
+
+    protected function loadConversationForList(MessengerConversation $conversation): MessengerConversation
+    {
+        return $conversation->load([
+            'assignee:id,name',
+            'client.deals' => fn ($q) => $q
+                ->with(['pipeline', 'stage'])
+                ->orderByDesc('id')
+                ->limit(1),
+        ]);
+    }
+
+    protected function authorizeMessengerConversation(Request $request, MessengerConversation $conversation): void
+    {
+        $user = $request->user();
+        abort_unless((int) $conversation->company_id === (int) $user->company_id, 404);
+        abort_unless($this->chatDistribution->userCanViewConversation($user, $conversation), 403);
+        abort_unless($this->whatsappRouting->conversationAllowedInChat($conversation), 404);
+    }
+
+    protected function deleteStoredAttachments(MessengerMessage $message): void
+    {
+        foreach ($message->normalizedAttachments() as $attachment) {
+            if (! is_array($attachment)) {
+                continue;
+            }
+
+            $path = trim((string) ($attachment['storage_path'] ?? ''));
+            if ($path === '' || str_contains($path, '..')) {
+                continue;
+            }
+
+            if (Storage::disk('public')->exists($path)) {
+                Storage::disk('public')->delete($path);
+            }
+        }
     }
 
     /**

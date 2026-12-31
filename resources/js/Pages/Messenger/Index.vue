@@ -12,6 +12,7 @@ import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { localeTag } from '@/i18n';
 import {
+    deleteCachedMessages,
     loadCachedMessages,
     saveCachedMessages,
     warmMessageCache,
@@ -157,6 +158,11 @@ const messageMenuId = ref(null);
 const messageMenuPlacement = ref('below');
 const conversationMenuId = ref(null);
 const headerMenuOpen = ref(false);
+const chatMenuOpen = ref(false);
+const viewingArchive = ref(false);
+const archivedCount = ref(0);
+const clearingChat = ref(false);
+const archivingChat = ref(false);
 const markingAllRead = ref(false);
 const replyToMessage = ref(null);
 const emojiPickerOpen = ref(false);
@@ -712,6 +718,11 @@ function onMessagesScroll() {
     shouldStickToBottom = isNearBottom();
 }
 
+function conversationMatchesArchiveView(conversation) {
+    const archived = Boolean(conversation?.archived_at);
+    return viewingArchive.value ? archived : !archived;
+}
+
 function mergeConversations(updates) {
     if (!Array.isArray(updates) || updates.length === 0) {
         return;
@@ -729,6 +740,18 @@ function mergeConversations(updates) {
                 ? 0
                 : (update.unread_count ?? current?.unread_count ?? 0),
         };
+
+        if (!conversationMatchesArchiveView(merged)) {
+            byId.delete(update.id);
+            if (selectedConversation.value && Number(selectedConversation.value.id) === Number(update.id) && merged.archived_at) {
+                selectedConversation.value = {
+                    ...selectedConversation.value,
+                    ...merged,
+                };
+            }
+            continue;
+        }
+
         byId.set(update.id, merged);
 
         if (
@@ -879,6 +902,9 @@ async function pollUpdates() {
 
         mergeConversations(data?.conversations || []);
         dropRevokedConversations(data?.revoked_conversation_ids || []);
+        if (data?.archived_count !== undefined) {
+            archivedCount.value = Number(data.archived_count) || 0;
+        }
 
         if (selectedConversation.value?.id) {
             mergeMessages(data?.messages || []);
@@ -928,19 +954,25 @@ async function loadConversationList() {
 
     try {
         const perPage = 40;
+        const listParams = {
+            page: 1,
+            per_page: perPage,
+            archived: viewingArchive.value ? 1 : 0,
+        };
         const { data } = await window.axios.get(route('messenger.conversations.list'), {
             headers: jsonRequestHeaders,
-            params: { page: 1, per_page: perPage },
+            params: listParams,
         });
 
         const lastPage = Math.max(1, Number(data?.last_page) || 1);
         let incoming = data?.conversations || [];
+        archivedCount.value = Number(data?.archived_count) || 0;
         chatListProgress.value = Math.round((1 / lastPage) * 100);
 
         for (let page = 2; page <= lastPage; page += 1) {
             const next = await window.axios.get(route('messenger.conversations.list'), {
                 headers: jsonRequestHeaders,
-                params: { page, per_page: perPage },
+                params: { ...listParams, page },
             });
             incoming = incoming.concat(next.data?.conversations || []);
             chatListProgress.value = Math.round((page / lastPage) * 100);
@@ -1130,6 +1162,7 @@ onMounted(() => {
     document.addEventListener('click', closeComposerAttachMenu);
     document.addEventListener('click', closeConversationMenu);
     document.addEventListener('click', closeHeaderMenu);
+    document.addEventListener('click', closeChatMenu);
     startPolling();
 
     if (selectedConversation.value?.id && localMessages.value.length > 0 && companyId.value) {
@@ -1255,6 +1288,7 @@ onUnmounted(() => {
     document.removeEventListener('click', closeComposerAttachMenu);
     document.removeEventListener('click', closeConversationMenu);
     document.removeEventListener('click', closeHeaderMenu);
+    document.removeEventListener('click', closeChatMenu);
     stopPolling();
     conversationLoadToken += 1;
     conversationAbort?.abort();
@@ -1411,7 +1445,11 @@ function rememberMessages(conversationId, messages) {
     messageCache.set(conversationId, snapshot);
 
     if (companyId.value) {
-        void saveCachedMessages(companyId.value, conversationId, snapshot);
+        if (snapshot.length === 0) {
+            void deleteCachedMessages(companyId.value, conversationId);
+        } else {
+            void saveCachedMessages(companyId.value, conversationId, snapshot);
+        }
     }
 }
 
@@ -1653,6 +1691,22 @@ function closeHeaderMenu() {
     headerMenuOpen.value = false;
 }
 
+function closeChatMenu() {
+    chatMenuOpen.value = false;
+}
+
+function toggleChatMenu(event) {
+    event?.stopPropagation?.();
+    chatMenuOpen.value = !chatMenuOpen.value;
+}
+
+async function toggleArchiveView() {
+    viewingArchive.value = !viewingArchive.value;
+    closeHeaderMenu();
+    closeConversationMenu();
+    await loadConversationList();
+}
+
 function toggleHeaderMenu(event) {
     event?.stopPropagation?.();
     headerMenuOpen.value = !headerMenuOpen.value;
@@ -1765,6 +1819,140 @@ async function markAllConversationsAsRead() {
     }
 }
 
+function applyConversationPatch(conversation) {
+    if (!conversation?.id) {
+        return;
+    }
+
+    mergeConversations([conversation]);
+
+    if (selectedConversation.value && Number(selectedConversation.value.id) === Number(conversation.id)) {
+        selectedConversation.value = {
+            ...selectedConversation.value,
+            ...conversation,
+        };
+    }
+}
+
+async function clearConversationChat(conversation) {
+    if (!conversation?.id || clearingChat.value) {
+        return;
+    }
+
+    closeConversationMenu();
+    closeChatMenu();
+
+    if (!window.confirm(t('messenger.clearChatConfirm'))) {
+        return;
+    }
+
+    clearingChat.value = true;
+
+    try {
+        const { data } = await window.axios.delete(
+            route('messenger.conversations.clear', conversation.id),
+            { headers: jsonRequestHeaders },
+        );
+
+        if (selectedConversation.value?.id === conversation.id) {
+            localMessages.value = [];
+            rememberMessages(conversation.id, []);
+        } else {
+            messageCache.delete(conversation.id);
+            if (companyId.value) {
+                void deleteCachedMessages(companyId.value, conversation.id);
+            }
+        }
+
+        applyConversationPatch({
+            ...(data?.conversation || conversation),
+            unread_count: 0,
+            last_message_at: null,
+        });
+
+        showChatToast(t('messenger.chatCleared'), 'success', 1600);
+        syncAppBadge(localUnreadTotal.value);
+    } catch (error) {
+        showChatToast(
+            error?.response?.data?.message || t('messenger.err.message'),
+            'error',
+            2200,
+        );
+    } finally {
+        clearingChat.value = false;
+    }
+}
+
+async function archiveConversationChat(conversation) {
+    if (!conversation?.id || archivingChat.value) {
+        return;
+    }
+
+    closeConversationMenu();
+    closeChatMenu();
+    archivingChat.value = true;
+
+    try {
+        const { data } = await window.axios.post(
+            route('messenger.conversations.archive', conversation.id),
+            {},
+            { headers: jsonRequestHeaders },
+        );
+
+        archivedCount.value += conversation.archived_at ? 0 : 1;
+        applyConversationPatch(data?.conversation || { ...conversation, archived_at: new Date().toISOString() });
+
+        if (selectedConversation.value?.id === conversation.id) {
+            backToConversationList();
+        }
+
+        showChatToast(t('messenger.chatArchived'), 'success', 1600);
+        syncAppBadge(localUnreadTotal.value);
+    } catch (error) {
+        showChatToast(
+            error?.response?.data?.message || t('messenger.err.message'),
+            'error',
+            2200,
+        );
+    } finally {
+        archivingChat.value = false;
+    }
+}
+
+async function unarchiveConversationChat(conversation) {
+    if (!conversation?.id || archivingChat.value) {
+        return;
+    }
+
+    closeConversationMenu();
+    closeChatMenu();
+    archivingChat.value = true;
+
+    try {
+        const { data } = await window.axios.delete(
+            route('messenger.conversations.unarchive', conversation.id),
+            { headers: jsonRequestHeaders },
+        );
+
+        archivedCount.value = Math.max(0, archivedCount.value - 1);
+        applyConversationPatch(data?.conversation || { ...conversation, archived_at: null });
+
+        if (selectedConversation.value?.id === conversation.id && viewingArchive.value) {
+            backToConversationList();
+        }
+
+        showChatToast(t('messenger.chatUnarchived'), 'success', 1600);
+    } catch (error) {
+        showChatToast(
+            error?.response?.data?.message || t('messenger.err.message'),
+            'error',
+            2200,
+        );
+    } finally {
+        archivingChat.value = false;
+    }
+}
+
 const transferOptions = computed(() => {
     const list = [...(props.assignableManagers || [])];
     const currentId = selectedConversation.value?.assigned_user_id;
@@ -1852,6 +2040,7 @@ function backToConversationList() {
 
     messageMenuId.value = null;
     conversationMenuId.value = null;
+    chatMenuOpen.value = false;
     replyToMessage.value = null;
     emojiPickerOpen.value = false;
     composerAttachOpen.value = false;
@@ -3811,9 +4000,22 @@ function scrollToBottom(smooth = false) {
                 <div
                     class="flex items-center justify-between gap-3 bg-[#f0f2f5] px-4 py-3"
                 >
-                    <h2 class="text-[20px] font-semibold leading-tight text-[#111b21]">
-                        {{ t('messenger.chats') }}
-                    </h2>
+                    <div class="flex min-w-0 items-center gap-2">
+                        <button
+                            v-if="viewingArchive"
+                            type="button"
+                            class="rounded-full p-1.5 text-[#54656f] hover:bg-[#e9edef]"
+                            :title="t('messenger.backToChats')"
+                            @click="toggleArchiveView"
+                        >
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <h2 class="truncate text-[20px] font-semibold leading-tight text-[#111b21]">
+                            {{ viewingArchive ? t('messenger.archived') : t('messenger.chats') }}
+                        </h2>
+                    </div>
                     <div class="relative flex items-center gap-1">
                         <button
                             v-if="filterPipelines.length"
@@ -3972,11 +4174,28 @@ function scrollToBottom(smooth = false) {
                     </div>
                 </div>
 
+                <button
+                    v-if="!viewingArchive && archivedCount > 0"
+                    type="button"
+                    class="flex w-full items-center gap-3 border-b border-[#e9edef] px-4 py-3 text-left hover:bg-[#f5f6f6]"
+                    @click="toggleArchiveView"
+                >
+                    <div class="flex h-10 w-10 items-center justify-center rounded-full bg-[#e9edef] text-[#54656f]">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M6 7V5.5A1.5 1.5 0 017.5 4h9A1.5 1.5 0 0118 5.5V7m-12 0v11.5A1.5 1.5 0 007.5 20h9a1.5 1.5 0 001.5-1.5V7" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[16px] font-medium text-[#111b21]">{{ t('messenger.archived') }}</p>
+                    </div>
+                    <span class="text-[13px] text-[#667781]">{{ archivedCount }}</span>
+                </button>
+
                 <div
                     v-if="!chatListLoading && localConversations.length === 0"
                     class="flex flex-1 items-center justify-center px-6 text-center text-sm text-[#667781]"
                 >
-                    {{ t('messenger.empty') }}
+                    {{ viewingArchive ? t('messenger.archiveEmpty') : t('messenger.empty') }}
                 </div>
 
                 <ul
@@ -4023,6 +4242,10 @@ function scrollToBottom(smooth = false) {
                                         :class="conversation.unread_count > 0 ? 'font-semibold text-[#111b21]' : 'text-[#111b21]'"
                                     >
                                         {{ participantLabel(conversation) }}
+                                        <span
+                                            v-if="conversation.is_group"
+                                            class="ml-1 align-middle text-[11px] font-semibold uppercase text-[#667781]"
+                                        >{{ t('messenger.group') }}</span>
                                     </p>
                                     <span
                                         class="shrink-0 text-[13px]"
@@ -4081,6 +4304,20 @@ function scrollToBottom(smooth = false) {
                                     <path stroke-linecap="round" d="M12 8v4M12 16h.01" />
                                 </svg>
                                 <span>{{ t('messenger.markUnread') }}</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-[#f0f2f5]"
+                                @click="conversation.archived_at ? unarchiveConversationChat(conversation) : archiveConversationChat(conversation)"
+                            >
+                                <span>{{ conversation.archived_at ? t('messenger.unarchive') : t('messenger.archive') }}</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#b42318] hover:bg-[#f0f2f5]"
+                                @click="clearConversationChat(conversation)"
+                            >
+                                <span>{{ t('messenger.clearChat') }}</span>
                             </button>
                         </div>
                     </li>
@@ -4210,6 +4447,43 @@ function scrollToBottom(smooth = false) {
                             </svg>
 <span class="hidden sm:inline">{{ t('messenger.task') }}</span>
                         </button>
+
+                        <div class="relative shrink-0">
+                            <button
+                                type="button"
+                                class="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#54656f] hover:bg-[#e9edef]"
+                                :class="{ 'bg-[#e9edef]': chatMenuOpen }"
+                                :title="t('messenger.headerMenu')"
+                                @click="toggleChatMenu"
+                            >
+                                <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <circle cx="12" cy="5" r="1.75" />
+                                    <circle cx="12" cy="12" r="1.75" />
+                                    <circle cx="12" cy="19" r="1.75" />
+                                </svg>
+                            </button>
+                            <div
+                                v-if="chatMenuOpen"
+                                class="absolute right-0 top-11 z-40 min-w-[13rem] overflow-hidden rounded-lg bg-white py-1 text-sm text-[#111b21] shadow-lg ring-1 ring-black/10"
+                                @click.stop
+                            >
+                                <button
+                                    type="button"
+                                    class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-[#f0f2f5]"
+                                    @click="selectedConversation.archived_at ? unarchiveConversationChat(selectedConversation) : archiveConversationChat(selectedConversation)"
+                                >
+                                    <span>{{ selectedConversation.archived_at ? t('messenger.unarchive') : t('messenger.archive') }}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#b42318] hover:bg-[#f0f2f5]"
+                                    :disabled="clearingChat"
+                                    @click="clearConversationChat(selectedConversation)"
+                                >
+                                    <span>{{ t('messenger.clearChat') }}</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <div

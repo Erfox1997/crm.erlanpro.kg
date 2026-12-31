@@ -44,32 +44,50 @@ class BroadcastAudienceService
         }
 
         $channel = (string) $criteria['channel'];
+        $channels = $channel === 'whatsapp'
+            ? ['whatsapp', 'wappi', 'wappi_erfox']
+            : [$channel];
 
         $conversations = MessengerConversation::query()
             ->where('company_id', $companyId)
-            ->where('channel', $channel)
+            ->whereIn('channel', $channels)
             ->whereIn('client_id', $clientIds->all())
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
-            ->get(['id', 'client_id']);
+            ->get(['id', 'client_id', 'channel', 'participant_id', 'participant_username']);
 
         $conversationByClient = [];
         foreach ($conversations as $conversation) {
             $clientId = (int) $conversation->client_id;
             if (! isset($conversationByClient[$clientId])) {
                 $conversationByClient[$clientId] = (int) $conversation->id;
+            } elseif ($channel === 'whatsapp' && $conversation->channel === 'whatsapp') {
+                $conversationByClient[$clientId] = (int) $conversation->id;
             }
         }
 
-        return $clientIds->values()->map(function (int $clientId) use ($conversationByClient) {
+        $phonesByClient = [];
+        if ($channel === 'whatsapp') {
+            $phonesByClient = Client::query()
+                ->where('company_id', $companyId)
+                ->whereIn('id', $clientIds->all())
+                ->pluck('phone', 'id')
+                ->all();
+        }
+
+        return $clientIds->values()->map(function (int $clientId) use ($conversationByClient, $phonesByClient, $channel) {
             $conversationId = $conversationByClient[$clientId] ?? null;
+            $phone = preg_replace('/\D+/', '', (string) ($phonesByClient[$clientId] ?? '')) ?? '';
+            $canSend = $conversationId !== null || ($channel === 'whatsapp' && strlen($phone) >= 8);
 
             return [
                 'client_id' => $clientId,
                 'conversation_id' => $conversationId,
-                'skip_reason' => $conversationId
+                'skip_reason' => $canSend
                     ? null
-                    : __('Нет диалога в выбранном канале.'),
+                    : ($channel === 'whatsapp'
+                        ? __('Нет номера телефона для официального WhatsApp.')
+                        : __('Нет диалога в выбранном канале.')),
             ];
         });
     }
@@ -87,7 +105,7 @@ class BroadcastAudienceService
     public function preview(int $companyId, array $criteria): array
     {
         $rows = $this->resolve($companyId, $criteria);
-        $sendable = $rows->whereNotNull('conversation_id')->count();
+        $sendable = $rows->whereNull('skip_reason')->count();
         $skipped = $rows->whereNull('conversation_id')->count();
 
         return [

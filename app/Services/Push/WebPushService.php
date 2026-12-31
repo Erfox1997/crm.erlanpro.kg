@@ -33,6 +33,14 @@ class WebPushService
             return;
         }
 
+        if (! app(\App\Services\Whatsapp\WhatsappRoutingService::class)->conversationAllowedInChat($conversation)) {
+            return;
+        }
+
+        if ($conversation->isArchived()) {
+            return;
+        }
+
         $recipients = $this->fcm->recipientsForConversation($conversation);
         if ($recipients->isEmpty()) {
             return;

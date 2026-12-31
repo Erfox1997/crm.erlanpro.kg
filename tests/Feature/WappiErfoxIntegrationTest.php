@@ -26,28 +26,13 @@ class WappiErfoxIntegrationTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_owner_can_connect_wappi_erfox_without_changing_existing_wappi(): void
+    public function test_owner_cannot_connect_wappi_erfox_while_wappi_is_connected(): void
     {
         config()->set('services.wappi.base_url', 'https://wappi.pro');
         config()->set('services.wappi_erfox.base_url', 'https://wappi.erfox.kg');
 
         Http::preventStrayRequests();
-        Http::fake([
-            'https://wappi.erfox.kg/api/v1/profiles/843b8144-6d6d-4992-b250-1ec473b96f0c' => Http::response([
-                'data' => [
-                    'profile_id' => '843b8144-6d6d-4992-b250-1ec473b96f0c',
-                    'name' => 'ErlanPro',
-                    'phone' => '996702300339',
-                    'status' => 'connected',
-                ],
-            ]),
-            'https://wappi.erfox.kg/api/v1/webhook' => Http::response([
-                'data' => [
-                    'profile_id' => '843b8144-6d6d-4992-b250-1ec473b96f0c',
-                    'webhook_url' => 'https://crm.example.test/webhooks/wappi-erfox',
-                ],
-            ]),
-        ]);
+        Http::fake();
 
         [$company, $user] = $this->companyWithOwner();
 
@@ -66,39 +51,14 @@ class WappiErfoxIntegrationTest extends TestCase
                 'profile_id' => '843b8144-6d6d-4992-b250-1ec473b96f0c',
             ])
             ->assertRedirect(route('integrations.index'))
-            ->assertSessionHasNoErrors();
+            ->assertSessionHasErrors('api_token');
 
-        $erfox = CompanyIntegration::query()
-            ->where('company_id', $company->id)
-            ->where('provider', IntegrationProvider::WappiErfox->value)
-            ->first();
+        $this->assertDatabaseMissing('company_integrations', [
+            'company_id' => $company->id,
+            'provider' => IntegrationProvider::WappiErfox->value,
+        ]);
 
-        $this->assertNotNull($erfox);
-        $this->assertSame('wk_test_erfox_key', $erfox->api_token);
-        $this->assertSame('843b8144-6d6d-4992-b250-1ec473b96f0c', $erfox->metadata['profile_id']);
-        $this->assertSame('ErlanPro', $erfox->metadata['profile_name']);
-
-        $legacy = CompanyIntegration::query()
-            ->where('company_id', $company->id)
-            ->where('provider', IntegrationProvider::Wappi->value)
-            ->first();
-
-        $this->assertNotNull($legacy);
-        $this->assertSame('legacy-wappi-token', $legacy->api_token);
-        $this->assertSame('legacy-profile', $legacy->metadata['profile_id']);
-
-        Http::assertSent(function (Request $request) {
-            return $request->url() === 'https://wappi.erfox.kg/api/v1/profiles/843b8144-6d6d-4992-b250-1ec473b96f0c'
-                && $request->hasHeader('Authorization', 'Bearer wk_test_erfox_key');
-        });
-
-        Http::assertSent(function (Request $request) {
-            return $request->url() === 'https://wappi.erfox.kg/api/v1/webhook'
-                && $request['profile_id'] === '843b8144-6d6d-4992-b250-1ec473b96f0c'
-                && $request['webhook_url'] === route('webhooks.wappi-erfox.handle');
-        });
-
-        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'wappi.pro'));
+        Http::assertNothingSent();
     }
 
     public function test_saving_legacy_wappi_still_talks_to_wappi_pro(): void

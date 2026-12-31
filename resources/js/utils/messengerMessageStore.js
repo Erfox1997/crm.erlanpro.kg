@@ -116,6 +116,7 @@ export async function saveCachedMessages(companyId, conversationId, messages) {
 
     const payload = sanitizeMessages(messages);
     if (payload.length === 0) {
+        await deleteCachedMessages(companyId, conversationId);
         return;
     }
 
@@ -132,6 +133,30 @@ export async function saveCachedMessages(companyId, conversationId, messages) {
                 messages: payload,
                 updatedAt: Date.now(),
             });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    } catch {
+        // Cache is best-effort.
+    }
+}
+
+/**
+ * @param {number|string} companyId
+ * @param {number|string} conversationId
+ */
+export async function deleteCachedMessages(companyId, conversationId) {
+    if (!companyId || !conversationId) {
+        return;
+    }
+
+    try {
+        const db = await openDb();
+        const key = cacheKey(companyId, conversationId);
+
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).delete(key);
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         });
